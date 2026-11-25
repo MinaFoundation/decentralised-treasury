@@ -132,6 +132,7 @@ the backend services already use, so a single variable can configure both.
 | `NEXT_PUBLIC_TREASURY_OWNER_CONTRACT_ADDRESS`, `TREASURY_OWNER_CONTRACT_ADDRESS` | _(none)_                             | treasury owner contract; balance and actions are disabled without it |
 | `NEXT_PUBLIC_LIFECYCLE_PERIOD_DURATION`, `LIFECYCLE_PERIOD_DURATION`             | _(none)_                             | slots per lifecycle period                                           |
 | `NEXT_PUBLIC_SLOT_DURATION_MS`                                                   | _(none)_                             | slot duration, for countdowns                                        |
+| `NEXT_PUBLIC_TREASURY_UI_CONFIG`                                                | UI defaults                          | optional JSON for UI text, legal and support links, phase display, and timezone; see [UI configuration](../apps/web/features/treasury-budget/README.md) |
 | `NEXT_PUBLIC_PROOFS_ENABLED`                                                     | _(none)_                             | browser proof-mode input; see the main web limitation below          |
 | `NEXT_PUBLIC_BUILD_SHA`, `BUILD_SHA`                                             | `unknown`                            | revision shown in the footer; baked into the image at build time     |
 

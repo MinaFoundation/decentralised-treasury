@@ -4,6 +4,8 @@ import type { TreasuryState, TreasuryStore } from "./treasury-store.types";
 export const initialTreasuryState: TreasuryState = {
   paused: false,
   balance: undefined,
+  balanceSource: undefined,
+  balanceRefreshToken: undefined,
   currentLifecycleId: undefined,
   lifecycleStarted: undefined,
   currentPeriod: undefined,

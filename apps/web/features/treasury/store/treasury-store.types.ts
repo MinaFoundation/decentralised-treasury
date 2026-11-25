@@ -4,6 +4,8 @@ import type { TreasuryLifecyclePeriodId } from "@repo/ui/treasury-lifecycle-peri
 export interface TreasuryState {
   paused: boolean;
   balance?: string;
+  balanceSource?: string;
+  balanceRefreshToken?: number;
   currentLifecycleId?: number;
   lifecycleStarted?: boolean;
   currentPeriod?: TreasuryLifecyclePeriodId;

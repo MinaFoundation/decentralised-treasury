@@ -1,4 +1,9 @@
 import { type JSX, type ReactNode, useState } from "react";
+import { formatBudgetMina } from "../../treasury-budget";
+import {
+  defaultTreasuryBudgetUiConfig,
+  formatBudgetText,
+} from "../../treasury-budget-config";
 import { TreasuryTransactionFlowDialog } from "../transactions/transaction-flow-dialog";
 import {
   TreasuryProposalDetail,
@@ -102,7 +107,8 @@ const passingProposal: TreasuryProposalDetailProposal = {
   createdAtBlock: 450920,
   createdAtBlockTimestamp: "2026-04-01T14:32:00.000Z",
   zkAppUriHash: "jxd4rzzq0r4x8n88v4c1xv7c1c2kpyz0j9f8v0w9a2n7w6m0k1",
-  stakingEpochDataLedgerHash: "jxledgerhash12pass0000000000000000000000000000000000",
+  stakingEpochDataLedgerHash:
+    "jxledgerhash12pass0000000000000000000000000000000000",
   stakingEpochDataLedgerTotalCurrency: "400000",
   requiredParticipationBp: "2000",
   requiredApprovalBp: "5100",
@@ -157,7 +163,8 @@ const passedExecutions: TreasuryProposalExecutionRow[] = [
     recipient: "B62qrecipientPassExample111111111111111111111111111111111",
     amountToPayOut: "80,000 MINA",
     bondAmount: "5,000 MINA",
-    senderPublicKey: "B62qsenderPassExample1111111111111111111111111111111111111",
+    senderPublicKey:
+      "B62qsenderPassExample1111111111111111111111111111111111111",
     paidOutAmount: "80,000 MINA",
     remainingAmount: "40,000 MINA",
     blockHeight: 451010,
@@ -217,7 +224,8 @@ const newProposal: TreasuryProposalDetailProposal = {
   createdAtBlock: 451804,
   createdAtBlockTimestamp: "2026-04-10T16:30:00.000Z",
   zkAppUriHash: "jxnewproposalhash000000000000000000000000000000000000000",
-  stakingEpochDataLedgerHash: "jxledgerhash12new000000000000000000000000000000000000",
+  stakingEpochDataLedgerHash:
+    "jxledgerhash12new000000000000000000000000000000000000",
   stakingEpochDataLedgerTotalCurrency: "280000",
   requiredParticipationBp: "2000",
   requiredApprovalBp: "5100",
@@ -241,8 +249,12 @@ const passedProposalReadyForPayout: TreasuryProposalDetailProposal = {
   proposalAddress: "B62qrEhYL7zPNxZ3Srnrw9KoXwJKvt5TF13z5tqofZiqKqp4osbzYXF",
   stage: "Passed",
   period: "Executed",
+  contractStatus: "approved",
+  contractStatusFinality: "canonical",
   requestedAmount: "82,500 MINA",
   paidOutAmount: "22,500 MINA",
+  totalPayoutAmount: "90750000000000",
+  remainingPayoutAmount: "68250000000000",
   latestVoteTally: {
     ...passingProposal.latestVoteTally!,
     createdByEventType: "proposalVotesTallied",
@@ -410,6 +422,9 @@ export const PassedDetailReadyForPayout = {
     <StoryFrame>
       <TreasuryProposalDetail
         proposal={passedProposalReadyForPayout}
+        currentLifecycleId={12}
+        connectedWalletMinaBalance="1000000000"
+        liveTreasuryBalance="68250000000000"
         votes={passingVotes}
         executions={[]}
         contentVerificationStatus="verified"
@@ -426,6 +441,9 @@ export const PassedDetailConnectFundedWalletForPayout = {
     <StoryFrame>
       <TreasuryProposalDetail
         proposal={passedProposalReadyForPayout}
+        currentLifecycleId={12}
+        connectedWalletMinaBalance="1000000000"
+        liveTreasuryBalance="68250000000000"
         votes={passingVotes}
         executions={[]}
         contentVerificationStatus="verified"
@@ -508,7 +526,9 @@ function StoryFrame({ children }: { children: ReactNode }) {
 }
 
 function VoteTransactionStory(): JSX.Element {
-  const [selectedVote, setSelectedVote] = useState<"Yay" | "Nay" | "Abstain" | null>(null);
+  const [selectedVote, setSelectedVote] = useState<
+    "Yay" | "Nay" | "Abstain" | null
+  >(null);
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const openVoteDialog = (vote: "Yay" | "Nay" | "Abstain"): void => {
@@ -557,7 +577,11 @@ function VoteTransactionStory(): JSX.Element {
             { label: "Proposal", value: passingProposal.id },
             { label: "Vote", value: selectedVote ?? "-" },
             { label: "Voting weight", value: "182,450 MINA" },
-            { label: "Proposal address", value: passingProposal.proposalAddress ?? "-", mono: true },
+            {
+              label: "Proposal address",
+              value: passingProposal.proposalAddress ?? "-",
+              mono: true,
+            },
           ]}
           onCompile={() => delay(1400)}
           onProve={() => delay(1500)}
@@ -582,18 +606,24 @@ function VoteTransactionStory(): JSX.Element {
 
 function ExecuteTransactionStory(): JSX.Element {
   const [dialogOpen, setDialogOpen] = useState(false);
-  const payoutAmount = "132000";
+  const [payoutAmount, setPayoutAmount] = useState("50000");
 
   return (
     <StoryFrame>
       <>
         <TreasuryProposalDetail
           proposal={passedProposalReadyForPayout}
+          currentLifecycleId={12}
+          connectedWalletMinaBalance="1000000000"
+          liveTreasuryBalance="50000000000000"
           votes={passingVotes}
           executions={[]}
           contentVerificationStatus="verified"
           onLifecycleClick={onLifecycleClick}
-          onExecutePayoutClick={() => setDialogOpen(true)}
+          onExecutePayoutClick={(amount) => {
+            setPayoutAmount(amount);
+            setDialogOpen(true);
+          }}
         />
 
         <TreasuryTransactionFlowDialog
@@ -617,7 +647,7 @@ function ExecuteTransactionStory(): JSX.Element {
     },
     {
       publicKey: "${passedProposalReadyForPayout.recipient ?? "-"}",
-      update: { balanceChange: "132000000000" },
+      update: { balanceChange: "${storyAmountNanomina(payoutAmount)}" },
       authorizationKind: "none"
     }
   ]
@@ -625,9 +655,26 @@ function ExecuteTransactionStory(): JSX.Element {
           submitLabel="Execute payout transaction"
           summaryItems={[
             { label: "Proposal", value: passedProposalReadyForPayout.id },
-            { label: "Recipient", value: passedProposalReadyForPayout.recipient ?? "-", mono: true },
-            { label: "Amount to pay out", value: `${formatAmount(payoutAmount)} MINA` },
-            { label: "Remaining after payout", value: "0 MINA" },
+            {
+              label: "Recipient",
+              value: passedProposalReadyForPayout.recipient ?? "-",
+              mono: true,
+            },
+            {
+              label: "Amount to pay out",
+              value: `${formatBudgetMina(storyAmountNanomina(payoutAmount))} MINA`,
+            },
+            {
+              label: defaultTreasuryBudgetUiConfig.text.payoutReviewUnpaidLabel,
+              value: formatBudgetText(
+                defaultTreasuryBudgetUiConfig.text.payoutReviewUnpaid,
+                {
+                  amount: formatBudgetMina(
+                    68_250_000_000_000n - storyAmountNanomina(payoutAmount),
+                  ),
+                },
+              ),
+            },
           ]}
           onCompile={() => delay(1400)}
           onProve={() => delay(1500)}
@@ -650,14 +697,9 @@ function ExecuteTransactionStory(): JSX.Element {
   );
 }
 
-function formatAmount(value: string): string {
-  const numericValue = Number(value.replace(/,/g, ""));
-  if (!Number.isFinite(numericValue)) {
-    return value;
-  }
-  return new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: 0,
-  }).format(numericValue);
+function storyAmountNanomina(value: string): bigint {
+  const [whole = "0", fraction = ""] = value.split(".");
+  return BigInt(whole) * 1_000_000_000n + BigInt(fraction.padEnd(9, "0"));
 }
 
 function delay(ms: number): Promise<void> {
@@ -665,3 +707,75 @@ function delay(ms: number): Promise<void> {
     window.setTimeout(resolve, ms);
   });
 }
+
+const payoutBudget = {
+  liveBalance: "68250000000000",
+  approvedUnpaid: "68250000000000",
+  roundRequested: "80000000000000",
+  roundPendingPayout: "88000000000000",
+  roundProposalCount: 3,
+};
+
+export const ExactPayoutFunds = {
+  name: "Passed Detail / Exact Funds",
+  render: () => (
+    <StoryFrame>
+      <TreasuryProposalDetail
+        proposal={passedProposalReadyForPayout}
+        currentLifecycleId={12}
+        connectedWalletMinaBalance="1000000000"
+        liveTreasuryBalance="68250000000000"
+        budget={payoutBudget}
+        onExecutePayoutClick={() => {}}
+      />
+    </StoryFrame>
+  ),
+};
+
+export const PartialPayoutFunds = {
+  name: "Passed Detail / Partial Funds",
+  render: () => (
+    <StoryFrame>
+      <TreasuryProposalDetail
+        proposal={passedProposalReadyForPayout}
+        currentLifecycleId={12}
+        connectedWalletMinaBalance="1000000000"
+        liveTreasuryBalance="50000000000000"
+        budget={{ ...payoutBudget, liveBalance: "50000000000000" }}
+        onExecutePayoutClick={() => {}}
+      />
+    </StoryFrame>
+  ),
+};
+
+export const ZeroPayoutFunds = {
+  name: "Passed Detail / Zero Funds",
+  render: () => (
+    <StoryFrame>
+      <TreasuryProposalDetail
+        proposal={passedProposalReadyForPayout}
+        currentLifecycleId={12}
+        connectedWalletMinaBalance="1000000000"
+        liveTreasuryBalance="0"
+        budget={{ ...payoutBudget, liveBalance: "0" }}
+        onExecutePayoutClick={() => {}}
+      />
+    </StoryFrame>
+  ),
+};
+
+export const UnavailablePayoutFunds = {
+  name: "Passed Detail / Funds Unavailable",
+  render: () => (
+    <StoryFrame>
+      <TreasuryProposalDetail
+        proposal={passedProposalReadyForPayout}
+        currentLifecycleId={12}
+        connectedWalletMinaBalance="1000000000"
+        liveTreasuryBalance={null}
+        budget={null}
+        onExecutePayoutClick={() => {}}
+      />
+    </StoryFrame>
+  ),
+};

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { defaultTreasuryBudgetUiConfig } from "../../treasury-budget-config";
 import {
   TreasuryProposalDetail,
   type TreasuryProposalDetailProposal,
@@ -70,6 +71,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={proposal}
         votes={votes}
         executions={[
@@ -156,6 +158,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={proposal}
         votes={[
           {
@@ -205,6 +208,7 @@ describe("TreasuryProposalDetail", () => {
   it("renders empty states without voting actions outside voting period", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{ ...proposal, latestVoteTally: null, period: "Cooldown" }}
       />,
     );
@@ -223,6 +227,7 @@ describe("TreasuryProposalDetail", () => {
   it("shows the normal voting layout with a frosted overlay before voting starts", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{ ...proposal, period: "Proposal", latestVoteTally: null }}
       />,
     );
@@ -257,6 +262,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={proposal}
         hasConnectedWallet={false}
         onConnectWalletClick={onConnectWalletClick}
@@ -282,6 +288,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={proposal}
         onLifecycleClick={onLifecycleClick}
       />,
@@ -294,6 +301,7 @@ describe("TreasuryProposalDetail", () => {
   it("renders github-flavored markdown tables and task lists", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           contents:
@@ -312,6 +320,7 @@ describe("TreasuryProposalDetail", () => {
   it("suppresses Markdown images without changing their descriptive text", () => {
     const { container } = render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           contents: [
@@ -350,6 +359,7 @@ describe("TreasuryProposalDetail", () => {
   it("shows an empty vote summary while it awaits an on-chain result", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           period: "Cooldown",
@@ -372,6 +382,7 @@ describe("TreasuryProposalDetail", () => {
   it("keeps execute payout locked during cooldown even when the proposal passed", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Passed",
@@ -400,6 +411,7 @@ describe("TreasuryProposalDetail", () => {
   it("keeps execute payout locked when a passed proposal still resolves to voting period", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Passed",
@@ -426,6 +438,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Passed",
@@ -458,6 +471,7 @@ describe("TreasuryProposalDetail", () => {
   it("uses the execution total when the current execution page is empty", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Passed",
@@ -490,6 +504,7 @@ describe("TreasuryProposalDetail", () => {
   it("shows an execution warning until a canonical result is available", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Passed",
@@ -524,6 +539,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Passed",
@@ -563,6 +579,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Passed",
@@ -595,6 +612,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           period: "Cooldown",
@@ -624,6 +642,7 @@ describe("TreasuryProposalDetail", () => {
   it("uses the current approved status without a canonical duplicate", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Passed",
@@ -647,6 +666,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Passed",
@@ -677,6 +697,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           requestedAmount: "10000000001",
@@ -710,6 +731,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           requestedAmount: "9007199254740993",
@@ -734,7 +756,7 @@ describe("TreasuryProposalDetail", () => {
     expect(
       (screen.getByLabelText("Payout amount") as HTMLInputElement).value,
     ).toBe("0.000000001");
-    fireEvent.click(screen.getByRole("button", { name: "Execute proposal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue payout" }));
     expect(onExecutePayoutClick).toHaveBeenCalledWith("0.000000001");
   });
 
@@ -743,6 +765,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           paidOutAmount: "9907919180215092",
@@ -783,6 +806,7 @@ describe("TreasuryProposalDetail", () => {
   it("shows each execution amount instead of the cumulative paid amount", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={proposal}
         executions={[
           {
@@ -805,6 +829,7 @@ describe("TreasuryProposalDetail", () => {
   it("shows a concrete pending vote weight", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={proposal}
         votes={[
           {
@@ -827,6 +852,7 @@ describe("TreasuryProposalDetail", () => {
   it("validates payout amount against the remaining payout", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Passed",
@@ -864,6 +890,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Passed",
@@ -893,6 +920,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{ ...proposal, isPaused: true }}
         onVoteYayClick={onVoteYayClick}
         onVoteNayClick={onVoteNayClick}
@@ -937,6 +965,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={proposal}
         treasuryPaused
         onVoteYayClick={onVoteYayClick}
@@ -968,6 +997,7 @@ describe("TreasuryProposalDetail", () => {
   it("treats a legacy paused stage as paused when isPaused is missing", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           stage: "Paused",
@@ -990,6 +1020,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{
           ...proposal,
           isPaused: true,
@@ -1031,6 +1062,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={proposal}
         hasConnectedWallet
         connectedWalletVotingWeight="0"
@@ -1071,6 +1103,7 @@ describe("TreasuryProposalDetail", () => {
   it("shows content verification failure state", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={proposal}
         contentVerificationStatus="mismatch"
       />,
@@ -1084,6 +1117,7 @@ describe("TreasuryProposalDetail", () => {
 
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{ ...proposal, contents: null }}
         contentVerificationStatus="retryable"
         canRetryContentSubmission
@@ -1109,6 +1143,7 @@ describe("TreasuryProposalDetail", () => {
   it("disables content retry action while retrying", () => {
     render(
       <TreasuryProposalDetail
+        liveTreasuryBalance={toNanomina(132000)}
         proposal={{ ...proposal, contents: null }}
         contentVerificationStatus="retryable"
         canRetryContentSubmission
@@ -1122,5 +1157,332 @@ describe("TreasuryProposalDetail", () => {
         .getByRole("button", { name: "Retry content upload" })
         .hasAttribute("disabled"),
     ).toBe(true);
+  });
+});
+
+const approvedPayoutProposal: TreasuryProposalDetailProposal = {
+  ...proposal,
+  stage: "Passed",
+  period: "Executed",
+  contractStatus: "approved",
+  contractStatusFinality: "canonical",
+  totalPayoutAmount: toNanomina(132000),
+  remainingPayoutAmount: toNanomina(132000),
+};
+const payoutBudget = {
+  liveBalance: toNanomina(100000),
+  approvedUnpaid: toNanomina(150000),
+  roundRequested: toNanomina(60000),
+  roundPendingPayout: toNanomina(66000),
+  roundProposalCount: 2,
+};
+
+describe("TreasuryProposalDetail live funds", () => {
+  it("recovers from unavailable and zero balances without replacing an edited payout", () => {
+    const onExecute = vi.fn();
+    const view = (balance: string | null) => (
+      <TreasuryProposalDetail
+        proposal={approvedPayoutProposal}
+        liveTreasuryBalance={balance}
+        connectedWalletMinaBalance="1 MINA"
+        onExecutePayoutClick={onExecute}
+      />
+    );
+    const { rerender } = render(view(null));
+    const input = screen.getByLabelText("Payout amount") as HTMLInputElement;
+    expect(input.disabled).toBe(true);
+    rerender(view(toNanomina(20)));
+    expect(input.value).toBe("20");
+    fireEvent.change(input, { target: { value: "5" } });
+    for (const balance of [null, "0", "invalid", "-1"]) {
+      rerender(view(balance));
+      expect(input.disabled).toBe(true);
+      expect(input.value).toBe("5");
+      fireEvent.click(screen.getByRole("button", { name: "Execute proposal" }));
+      expect(onExecute).not.toHaveBeenCalled();
+    }
+    rerender(view(toNanomina(10)));
+    expect(input.disabled).toBe(false);
+    expect(input.value).toBe("5");
+    fireEvent.click(screen.getByRole("button", { name: "Execute proposal" }));
+    expect(onExecute).toHaveBeenCalledExactlyOnceWith("5");
+  });
+
+  it("locks a payout when its remaining amount changes and resets the edit for another proposal", () => {
+    const onExecute = vi.fn();
+    const view = (next: TreasuryProposalDetailProposal) => (
+      <TreasuryProposalDetail
+        proposal={next}
+        liveTreasuryBalance={toNanomina(20)}
+        connectedWalletMinaBalance="1 MINA"
+        onExecutePayoutClick={onExecute}
+      />
+    );
+    const { rerender } = render(view(approvedPayoutProposal));
+    fireEvent.change(screen.getByLabelText("Payout amount"), {
+      target: { value: "5" },
+    });
+    rerender(view({ ...approvedPayoutProposal, remainingPayoutAmount: toNanomina(4) }));
+    expect(screen.getByLabelText("Payout amount")).toHaveProperty("value", "5");
+    expect(screen.getByRole("button", { name: "Execute proposal" })).toHaveProperty("disabled", true);
+    rerender(view({ ...approvedPayoutProposal, remainingPayoutAmount: "0" }));
+    expect(screen.getByRole("button", { name: "Fully paid out" })).toHaveProperty("disabled", true);
+    expect(screen.queryByText(/will be paid now/)).toBeNull();
+    rerender(view({ ...approvedPayoutProposal, id: "another-proposal", remainingPayoutAmount: toNanomina(7) }));
+    expect(screen.getByLabelText("Payout amount")).toHaveProperty("value", "7");
+    expect(screen.getByRole("button", { name: "Execute proposal" })).toHaveProperty("disabled", false);
+    expect(onExecute).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "0", "-1", "1e3", "0.0000000001"])(
+    "does not submit an invalid or non-positive payout (%s)",
+    (value) => {
+      const onExecute = vi.fn();
+      render(
+        <TreasuryProposalDetail
+          proposal={approvedPayoutProposal}
+          liveTreasuryBalance={toNanomina(20)}
+          connectedWalletMinaBalance="1 MINA"
+          onExecutePayoutClick={onExecute}
+        />,
+      );
+      fireEvent.change(screen.getByLabelText("Payout amount"), { target: { value } });
+      const submit = screen.getByRole("button", { name: "Execute proposal" });
+      expect(submit).toHaveProperty("disabled", true);
+      expect(screen.getByLabelText("Payout amount").getAttribute("aria-invalid")).toBe("true");
+      fireEvent.click(submit);
+      expect(onExecute).not.toHaveBeenCalled();
+    },
+  );
+
+  it("shows conditional payout share near Amount before approval", () => {
+    render(
+      <TreasuryProposalDetail
+        proposal={{ ...approvedPayoutProposal, contractStatus: "unknown" }}
+        budget={{
+          ...payoutBudget,
+          approvedUnpaid: "0",
+          roundPendingPayout: "0",
+        }}
+        liveTreasuryBalance={toNanomina(100000)}
+      />,
+    );
+    const share = screen.getByText(
+      "If approved, the payout would be 132,000 MINA (132.00% of estimated available funds).",
+    );
+    const amountStat = screen.getByText("Amount").parentElement?.parentElement;
+    expect(amountStat?.contains(share)).toBe(true);
+    expect(screen.queryByText(/^Remaining payout:/)).toBeNull();
+  });
+
+  it.each([
+    [
+      { contractStatus: "rejected" },
+      "rejectedPayout",
+      "Configured rejection notice.",
+    ],
+    [{ isPaused: true }, "pausedPayout", "Configured pause notice."],
+    [
+      { remainingPayoutAmount: "0" },
+      "completePayout",
+      "Configured completion notice.",
+    ],
+  ] as const)(
+    "uses configured payout state copy (%s)",
+    (overrides, key, copy) => {
+      render(
+        <TreasuryProposalDetail
+          proposal={{ ...approvedPayoutProposal, ...overrides }}
+          budgetConfig={{
+            ...defaultTreasuryBudgetUiConfig,
+            text: { ...defaultTreasuryBudgetUiConfig.text, [key]: copy },
+          }}
+        />,
+      );
+      expect(screen.getByText(copy)).toBeTruthy();
+    },
+  );
+
+  it("recognizes a previous payout when execution history is empty", () => {
+    render(
+      <TreasuryProposalDetail
+        proposal={{
+          ...approvedPayoutProposal,
+          paidOutAmount: toNanomina(22500),
+          remainingPayoutAmount: toNanomina(109500),
+        }}
+        executions={[]}
+        liveTreasuryBalance={toNanomina(100000)}
+        connectedWalletMinaBalance="1 MINA"
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Continue payout" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Payout available")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Cooldown has cleared and this proposal can continue payout from its remaining balance.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/ready to execute its first payout/)).toBeNull();
+  });
+
+  it("defaults and Max use live funds, and keeps partial payout available", () => {
+    const onExecute = vi.fn();
+    render(
+      <TreasuryProposalDetail
+        proposal={approvedPayoutProposal}
+        budget={payoutBudget}
+        liveTreasuryBalance={toNanomina(100000)}
+        connectedWalletMinaBalance="1 MINA"
+        onExecutePayoutClick={onExecute}
+      />,
+    );
+    const input = screen.getByLabelText("Payout amount") as HTMLInputElement;
+    expect(input.value).toBe("100000");
+    expect(
+      screen.getByText(
+        "100,000 MINA will be paid now. 32,000 MINA remains unpaid. Further payouts depend on available funds.",
+      ),
+    ).toBeTruthy();
+    fireEvent.change(input, { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Max" }));
+    expect(input.value).toBe("100000");
+    fireEvent.click(screen.getByRole("button", { name: "Execute proposal" }));
+    expect(onExecute).toHaveBeenCalledWith("100000");
+    expect(
+      screen.getByText(
+        "Remaining payout: 132,000 MINA (160.97% of estimated available funds).",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/Current round requests exceed/)).toBeTruthy();
+  });
+
+  it("preserves an edited amount across balance refreshes and lets Max replace it", () => {
+    const { rerender } = render(
+      <TreasuryProposalDetail
+        proposal={approvedPayoutProposal}
+        liveTreasuryBalance={toNanomina(20)}
+        connectedWalletMinaBalance="1 MINA"
+      />,
+    );
+    const input = screen.getByLabelText("Payout amount") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "5" } });
+    rerender(
+      <TreasuryProposalDetail
+        proposal={approvedPayoutProposal}
+        liveTreasuryBalance={toNanomina(30)}
+        connectedWalletMinaBalance="1 MINA"
+      />,
+    );
+    expect(input.value).toBe("5");
+    rerender(
+      <TreasuryProposalDetail
+        proposal={approvedPayoutProposal}
+        liveTreasuryBalance={toNanomina(4)}
+        connectedWalletMinaBalance="1 MINA"
+      />,
+    );
+    expect(input.value).toBe("5");
+    expect(
+      screen.getByText("The payout exceeds the live treasury balance."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Max" }));
+    expect(input.value).toBe("4");
+  });
+
+  it("rejects amounts above live funds even when the remaining payout is higher", () => {
+    render(
+      <TreasuryProposalDetail
+        proposal={approvedPayoutProposal}
+        liveTreasuryBalance={toNanomina(10)}
+        connectedWalletMinaBalance="1 MINA"
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Payout amount"), {
+      target: { value: "11" },
+    });
+    expect(
+      screen.getByText("The payout exceeds the live treasury balance."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Execute proposal" }),
+    ).toHaveProperty("disabled", true);
+  });
+
+  it.each([null, "0"])(
+    "disables payout with unavailable or zero live funds (%s)",
+    (balance) => {
+      render(
+        <TreasuryProposalDetail
+          proposal={approvedPayoutProposal}
+          liveTreasuryBalance={balance}
+          connectedWalletMinaBalance="1 MINA"
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Execute proposal" }),
+      ).toHaveProperty("disabled", true);
+      expect(screen.getByRole("button", { name: "Max" })).toHaveProperty(
+        "disabled",
+        true,
+      );
+      expect(screen.getByText("Budget estimate unavailable.")).toBeTruthy();
+      expect(
+        screen.getByText(
+          balance === null ? "Balance unavailable" : "Awaiting funds",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText("Ready")).toBeNull();
+      expect(screen.queryByText("Payout available")).toBeNull();
+      expect(screen.queryByText("You can execute up to 0 MINA.")).toBeNull();
+    },
+  );
+
+  it("allows an exact payout when the estimate is unavailable", () => {
+    render(
+      <TreasuryProposalDetail
+        proposal={approvedPayoutProposal}
+        liveTreasuryBalance={toNanomina(132000)}
+        budget={null}
+        connectedWalletMinaBalance="1 MINA"
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Execute proposal" }),
+    ).toHaveProperty("disabled", false);
+    expect(screen.queryByText(/will be paid now/)).toBeNull();
+  });
+
+  it("shows no estimated funds without an infinite percentage", () => {
+    render(
+      <TreasuryProposalDetail
+        proposal={approvedPayoutProposal}
+        liveTreasuryBalance="0"
+        budget={{ ...payoutBudget, liveBalance: "0" }}
+        connectedWalletMinaBalance="1 MINA"
+      />,
+    );
+    expect(
+      screen.getByText(
+        "No funds are estimated to be available for this payout.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Infinity|NaN/)).toBeNull();
+  });
+
+  it("does not request a new tally for a rejected proposal", () => {
+    render(
+      <TreasuryProposalDetail
+        proposal={{ ...approvedPayoutProposal, contractStatus: "rejected" }}
+      />,
+    );
+    expect(
+      screen.getByText("This proposal was rejected. No payout is available."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Awaiting on-chain tally submission."),
+    ).toBeNull();
   });
 });

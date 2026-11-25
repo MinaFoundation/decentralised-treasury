@@ -57,6 +57,10 @@ describe("useTreasuryHeaderBalance", () => {
     });
 
     expect(useTreasuryStore.getState().error).toBeNull();
+    expect(useTreasuryStore.getState().balanceSource).toBe(
+      JSON.stringify(["http://127.0.0.1:8080/graphql", "B62qtreasury"]),
+    );
+    expect(useTreasuryStore.getState().balanceRefreshToken).toBe(0);
   });
 
   it("keeps the current balance visible during a block refresh", async () => {
@@ -82,11 +86,13 @@ describe("useTreasuryHeaderBalance", () => {
 
     expect(useTreasuryStore.getState().balance).toBe("124000000000");
     expect(useTreasuryStore.getState().loading).toBe(false);
+    expect(useTreasuryStore.getState().balanceRefreshToken).toBe(0);
 
     resolveRefresh?.("125000000000");
 
     await waitFor(() => {
       expect(useTreasuryStore.getState().balance).toBe("125000000000");
+      expect(useTreasuryStore.getState().balanceRefreshToken).toBe(1);
     });
   });
 });

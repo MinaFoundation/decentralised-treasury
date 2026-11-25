@@ -394,6 +394,16 @@ function applyRuntimeOverrides(content, options) {
   return result;
 }
 
+function preserveTreasuryUiConfig(content, previousValue) {
+  if (previousValue === undefined) return content;
+  // Keep the raw dotenv value, including its quotes and literal dollar signs.
+  const assignment = `NEXT_PUBLIC_TREASURY_UI_CONFIG=${previousValue}`;
+  const pattern = /^NEXT_PUBLIC_TREASURY_UI_CONFIG=.*$/m;
+  return pattern.test(content)
+    ? content.replace(pattern, () => assignment)
+    : `${content.trimEnd()}\n${assignment}\n`;
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const config = FAMILY_CONFIG[options.family];
@@ -419,10 +429,16 @@ async function main() {
 
   for (const [name, pathInfo] of Object.entries(paths)) {
     const template = await readText(pathInfo.example);
-    const content = applyRuntimeOverrides(
+    let content = applyRuntimeOverrides(
       replacePlaceholders(template, values),
       options,
     );
+    if (name === "web") {
+      content = preserveTreasuryUiConfig(
+        content,
+        existing.web.NEXT_PUBLIC_TREASURY_UI_CONFIG,
+      );
+    }
     await mkdir(dirname(pathInfo.output), { recursive: true });
     await writeFile(pathInfo.output, content, { mode: 0o600 });
     console.log(`Wrote ${relative(REPO_ROOT, pathInfo.output)}`);
@@ -446,4 +462,4 @@ if (
   });
 }
 
-export { applyRuntimeOverrides, parseArgs };
+export { applyRuntimeOverrides, parseArgs, preserveTreasuryUiConfig };

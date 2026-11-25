@@ -16,6 +16,7 @@ import type { RuntimeConfigEnv } from "./runtime-config.types";
  */
 export function readBuildTimeEnv(): RuntimeConfigEnv {
   return {
+    NEXT_PUBLIC_TREASURY_UI_CONFIG: process.env.NEXT_PUBLIC_TREASURY_UI_CONFIG,
     NEXT_PUBLIC_BUILD_SHA: process.env.NEXT_PUBLIC_BUILD_SHA,
     NEXT_PUBLIC_NETWORK_ID: process.env.NEXT_PUBLIC_NETWORK_ID,
     NEXT_PUBLIC_TREASURY_API_URL: process.env.NEXT_PUBLIC_TREASURY_API_URL,
