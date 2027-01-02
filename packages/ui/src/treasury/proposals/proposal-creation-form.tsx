@@ -10,6 +10,16 @@ import {
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useTreasuryIntl } from "../../i18n";
+import {
+  formatBudgetMina,
+  getBudgetAvailable,
+  type TreasuryBudget,
+} from "../../treasury-budget";
+import {
+  useTreasuryBudgetUiConfig,
+  formatBudgetText,
+  type TreasuryBudgetUiConfig,
+} from "../../treasury-budget-config";
 import { cn } from "../../lib/utils";
 import { formatMinaAmount, formatMinaAmountWithSuffix } from "../../lib/mina";
 import {
@@ -174,12 +184,17 @@ export interface TreasuryProposalCreationFormProps {
   currentPeriod?: TreasuryLifecyclePeriodId | null;
   treasuryBalance?: string | number | null;
   eligibleVotingWeight?: string | number | null;
+  budget?: TreasuryBudget;
+  budgetConfig?: TreasuryBudgetUiConfig;
+  kycDeadline?: string | null;
   className?: string;
   initialTitle?: string;
   initialContent?: string;
   initialAmount?: string;
   initialRecipient?: string;
   submitLabel?: string;
+  creationDisabled?: boolean;
+  acknowledgementsContext?: string;
   acknowledgementsConfig?: ProposalAcknowledgementsConfig;
   onSubmit?: (draft: TreasuryProposalCreationDraft) => void;
   onSaveDraft?: (draft: TreasuryProposalCreationDraft) => void;
@@ -193,12 +208,17 @@ export function TreasuryProposalCreationForm({
   currentPeriod,
   treasuryBalance,
   eligibleVotingWeight,
+  budget,
+  budgetConfig: providedBudgetConfig,
+  kycDeadline,
   className,
   initialTitle = "",
   initialContent = DEFAULT_PROPOSAL_CONTENT_TEMPLATE,
   initialAmount = "",
   initialRecipient = "",
   submitLabel,
+  creationDisabled = false,
+  acknowledgementsContext,
   acknowledgementsConfig = defaultProposalAcknowledgements,
   onSubmit,
   onSaveDraft,
@@ -206,6 +226,7 @@ export function TreasuryProposalCreationForm({
   onCancel,
 }: TreasuryProposalCreationFormProps): JSX.Element {
   const intl = useTreasuryIntl();
+  const budgetConfig = useTreasuryBudgetUiConfig(providedBudgetConfig);
   const initialContentParts = useMemo(
     () => splitProposalMarkdown(initialContent),
     [initialContent],
@@ -250,6 +271,13 @@ export function TreasuryProposalCreationForm({
     lifecycleId,
     currentPeriod,
     acknowledgementsConfig,
+    acknowledgementsContext,
+    intl.locale,
+    intl.messages,
+    initialTitle,
+    initialContent,
+    initialAmount,
+    initialRecipient,
   ]);
 
   const hasConnectedWallet = normalizedWalletAddress.length > 0;
@@ -270,6 +298,31 @@ export function TreasuryProposalCreationForm({
     parsedAmountNanomina !== null
       ? parsedAmountNanomina / BigInt(BOND_AMOUNT_DIVISOR)
       : null;
+  const estimatedAvailable = budget ? getBudgetAvailable(budget, true) : null;
+  const exceedsEstimatedBudget =
+    estimatedAvailable !== null &&
+    parsedAmountNanomina !== null &&
+    parsedAmountNanomina > estimatedAvailable;
+  const minimumAmount = formatBudgetMina(MIN_PROPOSAL_AMOUNT, intl.locale);
+  const minimumBond = formatBudgetMina(
+    MIN_PROPOSAL_AMOUNT / BigInt(BOND_AMOUNT_DIVISOR),
+    intl.locale,
+  );
+  const minimumRequestDescription = formatBudgetText(
+    budgetConfig.text.minimumRequest,
+    {
+      minimum: minimumAmount,
+      rate: new Intl.NumberFormat(intl.locale, {
+        maximumFractionDigits: 9,
+      }).format(100 / BOND_AMOUNT_DIVISOR),
+      bond: minimumBond,
+    },
+  );
+  const estimatedKycDeadline = formatKycDeadline(
+    kycDeadline,
+    budgetConfig.displayTimezone,
+    intl.locale,
+  );
   const votingRequirementEstimate = useMemo(
     () =>
       calculateVotingRequirementEstimate({
@@ -318,11 +371,14 @@ export function TreasuryProposalCreationForm({
               defaultMessage: "Requested amount must be greater than zero.",
             })
           : parsedAmountNanomina < MIN_PROPOSAL_AMOUNT
-            ? intl.formatMessage({
-                id: "ui.proposalCreation.amountBelowMinimum",
-                defaultMessage:
-                  "Requested amount must be at least 10 MINA. The minimum bond is 1 MINA.",
-              })
+            ? intl.formatMessage(
+                {
+                  id: "ui.proposalCreation.amountBelowMinimum",
+                  defaultMessage:
+                    "Requested amount must be at least {minimum} MINA. The minimum bond is {bond} MINA.",
+                },
+                { minimum: minimumAmount, bond: minimumBond },
+              )
             : null;
   const recipientError =
     normalizedRecipient.length === 0
@@ -340,6 +396,7 @@ export function TreasuryProposalCreationForm({
     contentError === null &&
     amountError === null &&
     recipientError === null &&
+    (!canCreateProposal || !creationDisabled) &&
     (!canCreateProposal || (acknowledgements.kyc && acknowledgements.terms));
   const canSubmitWithoutWallet =
     titleError === null &&
@@ -553,7 +610,11 @@ export function TreasuryProposalCreationForm({
             </FieldShell>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <FieldShell label={amountLabel} error={amountError}>
+              <FieldShell
+                label={amountLabel}
+                error={amountError}
+                description={minimumRequestDescription}
+              >
                 <MinaAmountInput
                   value={amount}
                   min={Number(MIN_PROPOSAL_AMOUNT / 1_000_000_000n)}
@@ -579,6 +640,42 @@ export function TreasuryProposalCreationForm({
                 />
               </FieldShell>
             </div>
+
+            {canCreateProposal ? (
+              <div className="space-y-2 text-sm" aria-live="polite">
+                {budget && estimatedAvailable !== null ? (
+                  <>
+                    <p className="font-medium tabular-nums">
+                      {formatBudgetText(budgetConfig.text.requestBudget, {
+                        request:
+                          parsedAmountNanomina === null
+                            ? "—"
+                            : formatBudgetMina(parsedAmountNanomina, intl.locale),
+                        available: formatBudgetMina(estimatedAvailable, intl.locale),
+                      })}
+                    </p>
+                    <p className="text-foreground/70 tabular-nums">
+                      {formatBudgetText(budgetConfig.text.budgetBreakdown, {
+                        balance: formatBudgetMina(budget.liveBalance, intl.locale),
+                        approved: formatBudgetMina(budget.approvedUnpaid, intl.locale),
+                        pending: formatBudgetMina(budget.roundPendingPayout, intl.locale),
+                      })}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-foreground/70">
+                    {budgetConfig.text.budgetUnavailable}
+                  </p>
+                )}
+                {exceedsEstimatedBudget ? (
+                  <Alert variant="warning" className="py-3">
+                    <AlertDescription>
+                      {budgetConfig.text.overBudget}
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+              </div>
+            ) : null}
 
             <FieldShell
               label={contentLabel}
@@ -878,7 +975,48 @@ export function TreasuryProposalCreationForm({
                   value={acknowledgements}
                   onChange={setAcknowledgements}
                   config={acknowledgementsConfig}
+                  kycNote={
+                    budgetConfig.kycDeadlineEnabled
+                      ? estimatedKycDeadline
+                        ? formatBudgetText(budgetConfig.text.kycDeadline, {
+                            date: estimatedKycDeadline,
+                          })
+                        : budgetConfig.text.kycDeadlineUnavailable
+                      : undefined
+                  }
                 />
+              ) : null}
+
+              {canCreateProposal ? (
+                <div className="space-y-2 text-sm leading-6 text-foreground/70">
+                  <p>
+                    {budgetConfig.text.supportNote}{" "}
+                    {budgetConfig.forumUrl ? (
+                      <a
+                        href={budgetConfig.forumUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-foreground underline underline-offset-4"
+                      >
+                        {budgetConfig.text.forumLink}
+                      </a>
+                    ) : null}
+                    {budgetConfig.forumUrl && budgetConfig.discordUrl
+                      ? " · "
+                      : null}
+                    {budgetConfig.discordUrl ? (
+                      <a
+                        href={budgetConfig.discordUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-foreground underline underline-offset-4"
+                      >
+                        {budgetConfig.text.discordLink}
+                      </a>
+                    ) : null}
+                  </p>
+                  <p>{budgetConfig.text.bondRisk}</p>
+                </div>
               ) : null}
 
               <div className="flex flex-col items-stretch gap-2 pt-1">
@@ -1000,7 +1138,10 @@ function SummaryRow({
 
 function parseProposalAmount(value: string): bigint | null {
   try {
-    return parseProposalAmountMinaToNanomina(value);
+    if (!/^\d+(\.\d{1,9})?$/.test(value)) return null;
+    const amount = parseProposalAmountMinaToNanomina(value);
+    const payout = amount + amount / BigInt(BOND_AMOUNT_DIVISOR);
+    return payout <= (1n << 64n) - 1n ? amount : null;
   } catch {
     return null;
   }
@@ -1175,4 +1316,27 @@ function parseContextAmount(
     return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
+}
+
+function formatKycDeadline(
+  deadline: string | null | undefined,
+  timeZone: string,
+  locale: string,
+): string | null {
+  if (!deadline) return null;
+  const date = new Date(deadline);
+  if (!Number.isFinite(date.getTime())) return null;
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      timeZone,
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short",
+    }).format(date);
+  } catch {
+    return null;
+  }
 }

@@ -11,7 +11,19 @@ import {
   defaultWalletConnectMessages,
 } from "./wallet/wallet-types";
 
+import { defaultProposalAcknowledgementMessages } from "./treasury/proposals/proposal-acknowledgements-messages";
+import { defaultProposalFlowMessages } from "./treasury/proposals/proposal-flow-messages";
+import { defaultTreasuryBudgetMessages } from "./treasury/budget/treasury-budget-messages";
+
 export const defaultTreasuryIntlMessages: Record<string, string> = {
+  ...defaultTreasuryBudgetMessages,
+  ...defaultProposalAcknowledgementMessages,
+  ...defaultProposalFlowMessages,
+  "ui.proposalCreation.amountBelowMinimum":
+    "Requested amount must be at least {minimum} MINA. The minimum bond is {bond} MINA.",
+  "ui.proposalDetail.executePayoutInProgress": "Payout available",
+  "ui.proposalDetail.executePayoutReady": "Ready",
+  "ui.proposalDetail.payoutAmountLabel": "Payout amount",
   "ui.treasury.header.title": defaultTreasuryHeaderMessages.title,
   "ui.wallet.loading": defaultWalletConnectMessages.loading,
   "ui.wallet.connect": defaultWalletConnectMessages.connect,

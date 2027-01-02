@@ -21,6 +21,16 @@ import {
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useTreasuryIntl } from "../../i18n";
+import {
+  type TreasuryBudget,
+  formatBudgetMina,
+  getBudgetDemandExceedsBalance,
+} from "../../treasury-budget";
+import {
+  useTreasuryBudgetUiConfig,
+  formatBudgetText,
+  type TreasuryBudgetUiConfig,
+} from "../../treasury-budget-config";
 import { formatMinaAmountWithSuffix } from "../../lib/mina";
 import { cn } from "../../lib/utils";
 import { Badge } from "../../components/ui/badge";
@@ -114,6 +124,10 @@ export interface TreasuryDetailTablePagination {
 
 export interface TreasuryProposalDetailProps {
   proposal: TreasuryProposalDetailProposal;
+  budget?: TreasuryBudget | null;
+  budgetConfig?: TreasuryBudgetUiConfig;
+  /** Current account balance. The proposal voting snapshot is not a payout balance. */
+  liveTreasuryBalance?: string | null;
   votes?: TreasuryProposalVoteRow[];
   executions?: TreasuryProposalExecutionRow[];
   votesPagination?: TreasuryDetailTablePagination;
@@ -234,6 +248,9 @@ const PROPOSAL_MARKDOWN_COMPONENTS: Components = {
 
 export function TreasuryProposalDetail({
   proposal,
+  budget,
+  budgetConfig: providedBudgetConfig,
+  liveTreasuryBalance,
   votes = [],
   executions = [],
   votesPagination,
@@ -260,6 +277,7 @@ export function TreasuryProposalDetail({
   onRetryContentSubmission,
 }: TreasuryProposalDetailProps): JSX.Element {
   const intl = useTreasuryIntl();
+  const budgetConfig = useTreasuryBudgetUiConfig(providedBudgetConfig);
   const markdownContainerRef = useRef<HTMLDivElement | null>(null);
   const { title: contentTitle, body: contentBody } =
     extractMarkdownTitleAndBody(proposal.contents);
@@ -340,8 +358,6 @@ export function TreasuryProposalDetail({
           Number.isFinite(Number(proposal.lifecycleId))
         ? Number(proposal.lifecycleId)
         : null;
-  const hasExecutionHistory =
-    (executionsPagination?.totalCount ?? executions.length) > 0;
   const requestedAmountValue = parseNanominaAmount(proposal.requestedAmount);
   const requestedAmountDisplay =
     formatMinaAmountWithSuffix(proposal.requestedAmount) ?? "-";
@@ -361,6 +377,9 @@ export function TreasuryProposalDetail({
   const paidOutAmountDisplay =
     formatMinaAmountWithSuffix(proposal.paidOutAmount ?? "0") ?? "0 MINA";
   const paidOutAmountValue = parseNanominaAmount(proposal.paidOutAmount ?? "0");
+  const hasStartedPayout =
+    (executionsPagination?.totalCount ?? executions.length) > 0 ||
+    (paidOutAmountValue !== null && paidOutAmountValue > 0n);
   const remainingAmountValue =
     parseNanominaAmount(proposal.remainingPayoutAmount) ??
     (totalPayoutAmountValue != null && paidOutAmountValue != null
@@ -396,6 +415,7 @@ export function TreasuryProposalDetail({
   const isAwaitingOnChainResult =
     normalizedResolvedStage === "awaiting on-chain result";
   const needsOnChainTallyBeforeExecution =
+    normalizedContractStatus !== "rejected" &&
     !governanceActionsPaused &&
     (!isProposalApproved || isAwaitingOnChainResult) &&
     !isPreVotingPeriod &&
@@ -407,6 +427,8 @@ export function TreasuryProposalDetail({
     isProposalApproved &&
     !isExecutionLockedByCooldown &&
     !isFullyPaidOut;
+  const liveBalanceValue = parseNanominaAmount(liveTreasuryBalance);
+  const hasLivePayoutFunds = liveBalanceValue !== null && liveBalanceValue > 0n;
   const executePayoutStatusLabel = governanceActionsPaused
     ? intl.formatMessage({
         id: "ui.proposalDetail.executePayoutPaused",
@@ -418,15 +440,19 @@ export function TreasuryProposalDetail({
           defaultMessage: "Unavailable",
         })
       : canExecutePayout
-        ? hasExecutionHistory
-          ? intl.formatMessage({
-              id: "ui.proposalDetail.executePayoutInProgress",
-              defaultMessage: "Payout available",
-            })
-          : intl.formatMessage({
-              id: "ui.proposalDetail.executePayoutReady",
-              defaultMessage: "Ready",
-            })
+        ? liveBalanceValue === null
+          ? budgetConfig.text.payoutBalanceUnavailableLabel
+          : !hasLivePayoutFunds
+            ? budgetConfig.text.payoutAwaitingFundsLabel
+            : hasStartedPayout
+              ? intl.formatMessage({
+                  id: "ui.proposalDetail.executePayoutInProgress",
+                  defaultMessage: "Payout available",
+                })
+              : intl.formatMessage({
+                  id: "ui.proposalDetail.executePayoutReady",
+                  defaultMessage: "Ready",
+                })
         : isFullyPaidOut
           ? intl.formatMessage({
               id: "ui.proposalDetail.executePayoutComplete",
@@ -462,7 +488,7 @@ export function TreasuryProposalDetail({
             "Payout data failed its integrity check. Execution is unavailable.",
         })
       : canExecutePayout
-        ? hasExecutionHistory
+        ? hasStartedPayout
           ? intl.formatMessage({
               id: "ui.proposalDetail.executePayoutContinueMessage",
               defaultMessage:
@@ -519,7 +545,7 @@ export function TreasuryProposalDetail({
           defaultMessage: "Payout unavailable",
         })
       : canExecutePayout
-        ? hasExecutionHistory
+        ? hasStartedPayout
           ? intl.formatMessage({
               id: "ui.proposalDetail.continuePayout",
               defaultMessage: "Continue payout",
@@ -549,7 +575,37 @@ export function TreasuryProposalDetail({
                   id: "ui.proposalDetail.mustPassToExecute",
                   defaultMessage: "Must pass to execute",
                 });
+  const maximumPayoutValue =
+    remainingAmountValue !== null && liveBalanceValue !== null
+      ? remainingAmountValue < liveBalanceValue
+        ? remainingAmountValue
+        : liveBalanceValue
+      : null;
+  const budgetBalance = parseNanominaAmount(budget?.liveBalance);
+  const approvedUnpaid = parseNanominaAmount(budget?.approvedUnpaid);
+  const availableBeforeProposal =
+    budgetBalance !== null && approvedUnpaid !== null
+      ? budgetBalance -
+        approvedUnpaid +
+        (isProposalApproved ? (remainingAmountValue ?? 0n) : 0n)
+      : null;
+  const shareDenominator =
+    availableBeforeProposal === null
+      ? null
+      : availableBeforeProposal > 0n
+        ? availableBeforeProposal
+        : 0n;
+  const sharePercent =
+    shareDenominator !== null &&
+    shareDenominator > 0n &&
+    remainingAmountValue !== null
+      ? formatBudgetPercent(remainingAmountValue, shareDenominator, intl.locale)
+      : null;
+  const roundOverBudget =
+    budget != null && getBudgetDemandExceedsBalance(budget);
   const [payoutAmountInput, setPayoutAmountInput] = useState("");
+  const payoutInputProposalRef = useRef(proposal.id);
+  const payoutInputEditedRef = useRef(false);
   const collapsedContentMaxHeightPx = 56 * 16;
   const [isContentExpanded, setIsContentExpanded] = useState(false);
   const [contentIsOverflowing, setContentIsOverflowing] = useState(false);
@@ -565,7 +621,11 @@ export function TreasuryProposalDetail({
     !governanceActionsPaused && canExecutePayout && !hasFundedConnectedWallet;
   const parsedPayoutAmountValue = parseMinaInputToNanomina(payoutAmountInput);
   const payoutAmountError =
-    canExecutePayout && hasFundedConnectedWallet
+    canExecutePayout &&
+    hasFundedConnectedWallet &&
+    liveBalanceValue !== null &&
+    maximumPayoutValue !== null &&
+    maximumPayoutValue > 0n
       ? payoutAmountInput.trim() === ""
         ? intl.formatMessage({
             id: "ui.proposalDetail.enterPayoutAmount",
@@ -591,10 +651,16 @@ export function TreasuryProposalDetail({
                   },
                   { remainingAmount: remainingAmountDisplay },
                 )
-              : null
+              : parsedPayoutAmountValue > liveBalanceValue
+                ? budgetConfig.text.payoutExceedsBalance
+                : null
       : null;
   const canSubmitPayout =
-    canExecutePayout && hasFundedConnectedWallet && payoutAmountError === null;
+    canExecutePayout &&
+    hasFundedConnectedWallet &&
+    maximumPayoutValue !== null &&
+    maximumPayoutValue > 0n &&
+    payoutAmountError === null;
   const votingDetailRows = [
     {
       label: intl.formatMessage({
@@ -721,12 +787,17 @@ export function TreasuryProposalDetail({
   }, [proposal.id, effectivePeriod]);
 
   useEffect(() => {
-    if (!canExecutePayout || remainingAmountValue === null) {
+    if (payoutInputProposalRef.current !== proposal.id) {
+      payoutInputProposalRef.current = proposal.id;
+      payoutInputEditedRef.current = false;
+    }
+    if (payoutInputEditedRef.current) return;
+    if (!canExecutePayout || maximumPayoutValue === null) {
       setPayoutAmountInput("");
       return;
     }
-    setPayoutAmountInput(formatNanominaAsMinaInput(remainingAmountValue));
-  }, [canExecutePayout, proposal.id, remainingAmountValue]);
+    setPayoutAmountInput(formatNanominaAsMinaInput(maximumPayoutValue));
+  }, [canExecutePayout, proposal.id, maximumPayoutValue]);
 
   return (
     <TooltipProvider>
@@ -848,6 +919,48 @@ export function TreasuryProposalDetail({
                       defaultMessage: "Amount",
                     })}
                     value={requestedAmountDisplay}
+                    description={
+                      <div
+                        className="space-y-2"
+                        data-component="proposal-budget-share"
+                      >
+                        <p>
+                          {normalizedContractStatus === "rejected"
+                            ? budgetConfig.text.rejectedPayout
+                            : governanceActionsPaused
+                              ? budgetConfig.text.pausedPayout
+                              : isFullyPaidOut
+                                ? budgetConfig.text.completePayout
+                                : shareDenominator === null ||
+                                    !hasPayoutAmountIntegrity ||
+                                    remainingAmountValue === null
+                                  ? budgetConfig.text.budgetUnavailable
+                                  : shareDenominator === 0n
+                                    ? budgetConfig.text.payoutNoFunds
+                                    : formatBudgetText(
+                                        isProposalApproved
+                                          ? budgetConfig.text.payoutShare
+                                          : budgetConfig.text
+                                              .potentialPayoutShare,
+                                        {
+                                          amount:
+                                            formatBudgetMina(
+                                              remainingAmountValue,
+                                              intl.locale,
+                                            ),
+                                          percent: sharePercent ?? "0",
+                                        },
+                                      )}
+                        </p>
+                        {roundOverBudget &&
+                        !isFullyPaidOut &&
+                        normalizedContractStatus !== "rejected" ? (
+                          <p className="text-amber-900" role="status">
+                            {budgetConfig.text.activeRoundOverBudget}
+                          </p>
+                        ) : null}
+                      </div>
+                    }
                   />
                   <HeroStat
                     label={intl.formatMessage({
@@ -857,6 +970,8 @@ export function TreasuryProposalDetail({
                     value={formatTimestamp(
                       proposal.createdAt,
                       proposal.createdAtBlock,
+                      budgetConfig.displayTimezone,
+                      intl.locale,
                     )}
                   />
                   <HeroStat
@@ -1017,6 +1132,9 @@ export function TreasuryProposalDetail({
                               {
                                 timestamp: formatTimestamp(
                                   contentRetryLastAttemptAt,
+                                  undefined,
+                                  budgetConfig.displayTimezone,
+                                  intl.locale,
                                 ),
                               },
                             )}
@@ -1295,7 +1413,7 @@ export function TreasuryProposalDetail({
                       "px-2.5 py-1 text-[11px]",
                       governanceActionsPaused
                         ? "border-amber-300 bg-amber-50 text-amber-700"
-                        : canExecutePayout
+                        : canExecutePayout && hasLivePayoutFunds
                           ? "border-emerald-600/40 bg-emerald-50 text-emerald-700"
                           : isFullyPaidOut
                             ? "border-slate-300 bg-slate-50 text-slate-700"
@@ -1305,9 +1423,11 @@ export function TreasuryProposalDetail({
                     {executePayoutStatusLabel}
                   </Badge>
                 </div>
-                <CardDescription className="text-sm leading-6 text-foreground/70">
-                  {executePayoutMessage}
-                </CardDescription>
+                {!canExecutePayout || hasLivePayoutFunds ? (
+                  <CardDescription className="text-sm leading-6 text-foreground/70">
+                    {executePayoutMessage}
+                  </CardDescription>
+                ) : null}
                 {!hasPayoutAmountIntegrity ? (
                   <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2.5 text-sm text-amber-900">
                     <CircleAlert
@@ -1400,17 +1520,52 @@ export function TreasuryProposalDetail({
                     value={remainingAmountDisplay}
                   />
                 </div>
+                <div className="space-y-2 text-sm text-foreground/70">
+                  <p>
+                    {liveBalanceValue === null
+                      ? budgetConfig.text.payoutBalanceUnavailable
+                      : formatBudgetText(budgetConfig.text.payoutBalance, {
+                          balance: formatBudgetMina(liveBalanceValue, intl.locale),
+                        })}
+                  </p>
+                  {canExecutePayout && liveBalanceValue === 0n ? (
+                    <p>{budgetConfig.text.payoutNoLiveFunds}</p>
+                  ) : null}
+                </div>
                 <div className="space-y-2">
                   <div className="space-y-1.5">
-                    <label
-                      htmlFor={`proposal-payout-amount-${proposal.id}`}
-                      className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground"
-                    >
-                      {intl.formatMessage({
-                        id: "ui.proposalDetail.payoutAmountLabel",
-                        defaultMessage: "Payout amount",
-                      })}
-                    </label>
+                    <div className="flex items-center justify-between gap-3">
+                      <label
+                        htmlFor={`proposal-payout-amount-${proposal.id}`}
+                        className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground"
+                      >
+                        {intl.formatMessage({
+                          id: "ui.proposalDetail.payoutAmountLabel",
+                          defaultMessage: "Payout amount",
+                        })}
+                      </label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={
+                          !canExecutePayout ||
+                          !hasFundedConnectedWallet ||
+                          maximumPayoutValue === null ||
+                          maximumPayoutValue <= 0n
+                        }
+                        onClick={() => {
+                          if (maximumPayoutValue !== null) {
+                            payoutInputEditedRef.current = true;
+                            setPayoutAmountInput(
+                              formatNanominaAsMinaInput(maximumPayoutValue),
+                            );
+                          }
+                        }}
+                      >
+                        {budgetConfig.text.maxPayout}
+                      </Button>
+                    </div>
                     <MinaAmountInput
                       id={`proposal-payout-amount-${proposal.id}`}
                       placeholder={intl.formatMessage({
@@ -1421,9 +1576,12 @@ export function TreasuryProposalDetail({
                       disabled={
                         governanceActionsPaused ||
                         !canExecutePayout ||
-                        !hasFundedConnectedWallet
+                        !hasFundedConnectedWallet ||
+                        maximumPayoutValue === null ||
+                        maximumPayoutValue <= 0n
                       }
                       onChange={(event) => {
+                        payoutInputEditedRef.current = true;
                         setPayoutAmountInput(event.target.value);
                       }}
                       aria-invalid={payoutAmountError ? "true" : "false"}
@@ -1439,7 +1597,9 @@ export function TreasuryProposalDetail({
                     </p>
                   ) : payoutAmountError ? (
                     <p className="text-sm text-rose-600">{payoutAmountError}</p>
-                  ) : canExecutePayout ? (
+                  ) : canExecutePayout &&
+                    maximumPayoutValue !== null &&
+                    maximumPayoutValue > 0n ? (
                     <p className="text-sm text-muted-foreground">
                       {intl.formatMessage(
                         {
@@ -1447,8 +1607,27 @@ export function TreasuryProposalDetail({
                           defaultMessage:
                             "You can execute up to {remainingAmount}.",
                         },
-                        { remainingAmount: remainingAmountDisplay },
+                        {
+                          remainingAmount:
+                            maximumPayoutValue !== null
+                              ? `${formatBudgetMina(maximumPayoutValue, intl.locale)} MINA`
+                              : "—",
+                        },
                       )}
+                    </p>
+                  ) : null}
+                  {canSubmitPayout &&
+                  parsedPayoutAmountValue !== null &&
+                  remainingAmountValue !== null &&
+                  parsedPayoutAmountValue < remainingAmountValue ? (
+                    <p className="text-sm text-foreground/70">
+                      {formatBudgetText(budgetConfig.text.partialPayout, {
+                        amount: formatBudgetMina(parsedPayoutAmountValue, intl.locale),
+                        remaining: formatBudgetMina(
+                          remainingAmountValue - parsedPayoutAmountValue,
+                          intl.locale,
+                        ),
+                      })}
                     </p>
                   ) : null}
                 </div>
@@ -1918,11 +2097,13 @@ function HeroStat({
   value,
   mono = false,
   labelAdornment,
+  description,
 }: {
   label: string;
   value: string;
   mono?: boolean;
   labelAdornment?: JSX.Element;
+  description?: ReactNode;
 }): JSX.Element {
   return (
     <div className="space-y-1">
@@ -1935,6 +2116,11 @@ function HeroStat({
       <p className={cn("text-sm text-foreground", mono && "font-mono text-xs")}>
         {value}
       </p>
+      {description ? (
+        <div className="text-xs leading-5 text-foreground/70">
+          {description}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -2083,6 +2269,8 @@ function formatNanominaAsMinaInput(value: bigint): string {
 function formatTimestamp(
   value: string | undefined | null,
   blockHeight?: number,
+  timeZone?: string,
+  locale = "en",
 ): string {
   if (!value) {
     return blockHeight ? `#${blockHeight}` : "-";
@@ -2090,7 +2278,8 @@ function formatTimestamp(
   const date = new Date(value);
   const formatted = Number.isNaN(date.getTime())
     ? value
-    : new Intl.DateTimeFormat("en", {
+    : new Intl.DateTimeFormat(locale, {
+        timeZone,
         year: "numeric",
         month: "short",
         day: "numeric",
@@ -2119,4 +2308,12 @@ function extractMarkdownTitleAndBody(contents: string | null | undefined): {
     title: title && title.length > 0 ? title : null,
     body: body.length > 0 ? body : null,
   };
+}
+
+function formatBudgetPercent(amount: bigint, available: bigint, locale: string): string {
+  const hundredths = (amount * 10_000n) / available;
+  const whole = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(hundredths / 100n);
+  const fraction = new Intl.NumberFormat(locale, { useGrouping: false, minimumIntegerDigits: 2 }).format(hundredths % 100n);
+  const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
+  return `${whole}${decimal}${fraction}`;
 }

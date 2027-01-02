@@ -1,7 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type JSX } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+} from "react";
 import { useRouter } from "next/navigation";
+import { useTreasuryIntl } from "@repo/ui/i18n";
+import { formatBudgetMina } from "@repo/ui/treasury-budget";
+import { useTreasuryBudgetUiConfig } from "@repo/ui/treasury-budget-config";
 import {
   BOND_AMOUNT_DIVISOR,
   parseProposalAmountMinaToNanomina,
@@ -30,6 +40,9 @@ import {
   updateProposalContentRetryRecord,
 } from "../lib/proposal-content-retry-store";
 import { waitForTransactionInclusion } from "../lib/transaction-inclusion";
+import { useTreasuryBudget } from "../../treasury-budget/hooks/use-treasury-budget";
+import { getTreasuryBudgetUiConfig } from "../../treasury-budget/lib/treasury-budget-ui-config";
+import { buildTreasuryLifecyclePeriodMetadata } from "../../treasury/lib/treasury-lifecycle";
 import { useTreasuryState } from "../../treasury/store/treasury-store.selectors";
 import { fetchLifecycleProposalEstimateContext } from "../../treasury-header/lib/treasury-header-api";
 import { useWalletSession } from "../../treasury-header/hooks/use-wallet-session";
@@ -124,35 +137,77 @@ function resolveCreateProposalPeriod(
   return currentPeriod === undefined ? null : (currentPeriod as never);
 }
 
-function formatBondAmount(amount: string): string {
+function formatBondAmount(amount: string, locale: string): string {
   try {
     const bond =
       parseProposalAmountMinaToNanomina(amount) / BigInt(BOND_AMOUNT_DIVISOR);
-    const whole = new Intl.NumberFormat("en-US").format(bond / 1_000_000_000n);
-    const fraction = (bond % 1_000_000_000n)
-      .toString()
-      .padStart(9, "0")
-      .replace(/0+$/, "");
-    return fraction ? `${whole}.${fraction}` : whole;
+    return formatBudgetMina(bond, locale);
   } catch {
     return "-";
   }
 }
 
-function extractProposalTitle(contents: string): string {
+function extractProposalTitle(
+  contents: string,
+  intl: ReturnType<typeof useTreasuryIntl>,
+): string {
   const match = contents.match(/^\s*#\s+(.+?)\s*(?:\n+|$)/);
-  return match?.[1]?.trim() || "Untitled proposal";
+  return (
+    match?.[1]?.trim() ||
+    intl.formatMessage({
+      id: "ui.proposalFlow.untitledProposal",
+      defaultMessage: "Untitled proposal",
+    })
+  );
 }
 
 function buildCreateProposalSummaryItems(
   draft: TreasuryProposalCreationDraft,
+  intl: ReturnType<typeof useTreasuryIntl>,
 ): TreasuryTransactionSummaryItem[] {
   return [
-    { label: "Lifecycle", value: `Lifecycle ${draft.lifecycleId ?? "-"}` },
-    { label: "Title", value: extractProposalTitle(draft.content) },
-    { label: "Recipient", value: draft.recipient, mono: true },
-    { label: "Amount", value: `${draft.amount} MINA` },
-    { label: "Derived bond", value: `${formatBondAmount(draft.amount)} MINA` },
+    {
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.lifecycle",
+        defaultMessage: "Lifecycle",
+      }),
+      value: intl.formatMessage(
+        {
+          id: "ui.proposalFlow.lifecycleValue",
+          defaultMessage: "Lifecycle {id}",
+        },
+        { id: draft.lifecycleId ?? "-" },
+      ),
+    },
+    {
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.title",
+        defaultMessage: "Title",
+      }),
+      value: extractProposalTitle(draft.content, intl),
+    },
+    {
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.recipient",
+        defaultMessage: "Recipient",
+      }),
+      value: draft.recipient,
+      mono: true,
+    },
+    {
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.amount",
+        defaultMessage: "Amount",
+      }),
+      value: `${draft.amount} MINA`,
+    },
+    {
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.derivedBond",
+        defaultMessage: "Derived bond",
+      }),
+      value: `${formatBondAmount(draft.amount, intl.locale)} MINA`,
+    },
   ];
 }
 
@@ -208,6 +263,11 @@ export function ProposalCreatePageContainer({
   previousPage = "proposals",
 }: ProposalCreatePageContainerProps): JSX.Element {
   const router = useRouter();
+  const intl = useTreasuryIntl();
+  const creationSessionChanged = intl.formatMessage({
+    id: "ui.proposalFlow.creationSessionChanged",
+    defaultMessage: "The proposal session changed. Review the proposal again.",
+  });
   const { wallet, connectWallet, signAndSubmitZkapp } = useWalletSession();
   const settings = useEndpointSettingsState();
   const treasury = useTreasuryState();
@@ -228,6 +288,41 @@ export function ProposalCreatePageContainer({
 
   const selectedDraft = draftId ? getDraftById(draftId) : null;
   const resolvedLifecycleId = treasury.currentLifecycleId ?? null;
+  const { budget } = useTreasuryBudget(resolvedLifecycleId ?? undefined);
+  const budgetConfig = getTreasuryBudgetUiConfig(useTreasuryBudgetUiConfig());
+  const lifecyclePeriodDuration = Number(
+    getRuntimeConfig().lifecyclePeriodDuration,
+  );
+  const slotDurationMs = Number(getRuntimeConfig().slotDurationMs);
+  const kycDeadline = useMemo(() => {
+    if (
+      resolvedLifecycleId === null ||
+      treasury.currentGlobalSlot === undefined ||
+      treasury.treasuryDeployedAtSlot === undefined ||
+      !Number.isFinite(lifecyclePeriodDuration) ||
+      lifecyclePeriodDuration <= 0 ||
+      !Number.isFinite(slotDurationMs) ||
+      slotDurationMs <= 0
+    ) {
+      return undefined;
+    }
+    const votingEnd = buildTreasuryLifecyclePeriodMetadata({
+      lifecycleId: resolvedLifecycleId,
+      currentGlobalSlot: treasury.currentGlobalSlot,
+      treasuryDeployedAtSlot: treasury.treasuryDeployedAtSlot,
+      lifecyclePeriodDuration,
+      slotDurationMs,
+    }).find((period) => period.period === "voting")?.estimatedEnd;
+    return votingEnd === undefined
+      ? undefined
+      : new Date(votingEnd).toISOString();
+  }, [
+    resolvedLifecycleId,
+    treasury.currentGlobalSlot,
+    treasury.treasuryDeployedAtSlot,
+    lifecyclePeriodDuration,
+    slotDurationMs,
+  ]);
   const createProposalPeriod = resolveCreateProposalPeriod(
     resolvedLifecycleId,
     treasury.currentLifecycleId,
@@ -240,6 +335,56 @@ export function ProposalCreatePageContainer({
     Boolean(settings.value.apiUrl) &&
     Boolean(settings.value.minaNodeUrl) &&
     Boolean(treasuryOwnerAddress);
+  const creationContext = JSON.stringify([
+    draftId,
+    wallet.status,
+    wallet.address,
+    resolvedLifecycleId,
+    createProposalPeriod,
+    treasury.paused,
+    settings.hydrated,
+    settings.value.apiUrl,
+    settings.value.minaNodeUrl,
+    settings.value.networkId,
+    treasuryOwnerAddress,
+    proofsEnabled,
+    budgetConfig.acknowledgements,
+    budgetConfig.locale,
+    budgetConfig.messages,
+    intl.locale,
+    intl.messages,
+  ]);
+  const currentCreationContextRef = useRef(creationContext);
+  currentCreationContextRef.current = creationContext;
+  const submissionContextRef = useRef<string | null>(null);
+  // Set after the wallet sends the transaction. Context changes must not close
+  // the dialog after that, because the proposal contents still need an upload.
+  const sentDraftRef = useRef<TreasuryProposalCreationDraft | null>(null);
+  const clearSubmission = useCallback(() => {
+    setDialogOpen(false);
+    setSubmissionDraft(null);
+    submissionDraftRef.current = null;
+    submissionContextRef.current = null;
+    sentDraftRef.current = null;
+    setPreparedFlow(null);
+    preparedFlowRef.current = null;
+  }, []);
+  useEffect(() => {
+    if (!sentDraftRef.current) clearSubmission();
+  }, [creationContext, clearSubmission]);
+
+  const isActiveSubmission = (
+    draft: TreasuryProposalCreationDraft,
+    signal?: AbortSignal,
+  ): boolean => !signal?.aborted && submissionDraftRef.current === draft;
+
+  // Use this stricter check for each step before the transaction is sent.
+  const isCurrentSubmission = (
+    draft: TreasuryProposalCreationDraft,
+    signal?: AbortSignal,
+  ): boolean =>
+    isActiveSubmission(draft, signal) &&
+    submissionContextRef.current === currentCreationContextRef.current;
 
   useEffect(() => {
     submissionDraftRef.current = submissionDraft;
@@ -260,6 +405,7 @@ export function ProposalCreatePageContainer({
       return;
     }
 
+    setEstimateContext({});
     let cancelled = false;
     void fetchLifecycleProposalEstimateContext(
       settings.value.apiUrl,
@@ -287,6 +433,7 @@ export function ProposalCreatePageContainer({
     resolvedLifecycleId,
     settings.hydrated,
     settings.value.apiUrl,
+    settings.value.minaNodeUrl,
     treasuryOwnerAddress,
   ]);
 
@@ -301,8 +448,19 @@ export function ProposalCreatePageContainer({
   };
 
   const handleSubmit = (draft: TreasuryProposalCreationDraft): void => {
+    if (
+      !hasRequiredConfig ||
+      resolvedLifecycleId == null ||
+      createProposalPeriod !== "proposal" ||
+      treasury.paused ||
+      wallet.status !== "connected" ||
+      wallet.address?.trim() !== draft.proposerAddress ||
+      submissionDraftRef.current
+    )
+      return;
     setSubmissionDraft(draft);
     submissionDraftRef.current = draft;
+    submissionContextRef.current = creationContext;
     setPreparedFlow(null);
     preparedFlowRef.current = null;
     setDialogOpen(true);
@@ -310,12 +468,19 @@ export function ProposalCreatePageContainer({
 
   // The dialog captures its callbacks before compilation. Do not let it start
   // with an unresolved lifecycle, even if the first snapshot arrives later.
-  const waitingForLifecycle = hasRequiredConfig && resolvedLifecycleId == null;
+  const waitingForLifecycle =
+    hasRequiredConfig &&
+    (resolvedLifecycleId == null || createProposalPeriod == null);
   if (!settings.hydrated || waitingForLifecycle) {
     return (
       <section className="space-y-4" aria-busy="true">
         {waitingForLifecycle ? (
-          <p role="status">Loading treasury lifecycle...</p>
+          <p role="status">
+            {intl.formatMessage({
+              id: "ui.proposalFlow.loadingLifecycle",
+              defaultMessage: "Loading treasury lifecycle...",
+            })}
+          </p>
         ) : null}
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-[48rem] w-full" />
@@ -327,10 +492,18 @@ export function ProposalCreatePageContainer({
     <section className="space-y-4">
       {!hasRequiredConfig ? (
         <Alert variant="destructive">
-          <AlertTitle>Proposal creation is not configured</AlertTitle>
+          <AlertTitle>
+            {intl.formatMessage({
+              id: "ui.proposalFlow.creationNotConfiguredTitle",
+              defaultMessage: "Proposal creation is not configured",
+            })}
+          </AlertTitle>
           <AlertDescription>
-            Configure the treasury API URL, Mina node URL, and treasury owner
-            contract address before creating proposals from the web app.
+            {intl.formatMessage({
+              id: "ui.proposalFlow.creationNotConfiguredDescription",
+              defaultMessage:
+                "Configure the treasury API URL, Mina node URL, and treasury owner contract address before creating proposals from the web app.",
+            })}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -344,6 +517,14 @@ export function ProposalCreatePageContainer({
         currentPeriod={createProposalPeriod}
         treasuryBalance={estimateContext.treasuryBalance}
         eligibleVotingWeight={estimateContext.eligibleVotingWeight}
+        budget={budget}
+        budgetConfig={budgetConfig}
+        acknowledgementsConfig={budgetConfig.acknowledgements}
+        acknowledgementsContext={creationContext}
+        creationDisabled={
+          !hasRequiredConfig || createProposalPeriod == null || treasury.paused
+        }
+        kycDeadline={kycDeadline}
         initialContent={selectedDraft?.draft.content}
         initialAmount={selectedDraft?.draft.amount}
         initialRecipient={selectedDraft?.draft.recipient}
@@ -362,26 +543,47 @@ export function ProposalCreatePageContainer({
       {submissionDraft ? (
         <TreasuryTransactionFlowDialog
           open={dialogOpen}
-          onOpenChange={setDialogOpen}
+          onOpenChange={(open) => {
+            if (open) setDialogOpen(true);
+            else clearSubmission();
+          }}
           kind="createProposal"
           autoCloseDelaySeconds={5}
           senderAddress={submissionDraft.proposerAddress ?? null}
-          summaryItems={buildCreateProposalSummaryItems(submissionDraft)}
+          summaryItems={buildCreateProposalSummaryItems(submissionDraft, intl)}
           transactionDetailsCode={getCreateProposalTransactionDetails(
             preparedFlow?.preparedTransaction ?? null,
           )}
-          submitLabel="Create proposal transaction"
+          submitLabel={intl.formatMessage({
+            id: "ui.proposalFlow.submitCreate",
+            defaultMessage: "Create proposal transaction",
+          })}
           preventCloseWhileRunning
           onCompile={async (context) => {
+            if (!isCurrentSubmission(submissionDraft, context.signal)) {
+              throw new Error(creationSessionChanged);
+            }
             if (!hasRequiredConfig) {
-              throw new Error("Proposal creation is not configured.");
+              throw new Error(
+                intl.formatMessage({
+                  id: "ui.proposalFlow.creationNotConfigured",
+                  defaultMessage: "Proposal creation is not configured.",
+                }),
+              );
             }
             await compile(context.signal);
           }}
           onProve={async (context) => {
+            if (!isCurrentSubmission(submissionDraft, context.signal)) {
+              throw new Error(creationSessionChanged);
+            }
             if (!hasRequiredConfig || resolvedLifecycleId == null) {
               throw new Error(
-                "Lifecycle context is not available for proposal creation.",
+                intl.formatMessage({
+                  id: "ui.proposalFlow.creationLifecycleUnavailable",
+                  defaultMessage:
+                    "Lifecycle context is not available for proposal creation.",
+                }),
               );
             }
 
@@ -404,6 +606,9 @@ export function ProposalCreatePageContainer({
                 },
                 context.signal,
               );
+            if (!isCurrentSubmission(submissionDraft, context.signal)) {
+              throw new Error(creationSessionChanged);
+            }
             const nextPreparedFlow: PreparedCreateProposalFlow = {
               draft: submissionDraft,
               preparedTransaction,
@@ -419,12 +624,19 @@ export function ProposalCreatePageContainer({
             setPreparedFlow(nextPreparedFlow);
           }}
           onSignAndSend={async (context) => {
+            if (!isCurrentSubmission(submissionDraft, context.signal)) {
+              throw new Error(creationSessionChanged);
+            }
             if (
               !preparedFlowRef.current?.provedTransactionJson ||
               !preparedFlowRef.current.preparedTransaction
             ) {
               throw new Error(
-                "Proposal transaction was not prepared before signing.",
+                intl.formatMessage({
+                  id: "ui.proposalFlow.creationNotPrepared",
+                  defaultMessage:
+                    "Proposal transaction was not prepared before signing.",
+                }),
               );
             }
 
@@ -443,6 +655,10 @@ export function ProposalCreatePageContainer({
               nonce: context.nonce,
               signal: context.signal,
             });
+            if (!isCurrentSubmission(submissionDraft, context.signal)) {
+              throw new Error(creationSessionChanged);
+            }
+            sentDraftRef.current = submissionDraft;
 
             if (preparedFlowRef.current) {
               updateProposalContentRetryRecord(
@@ -464,9 +680,17 @@ export function ProposalCreatePageContainer({
             };
           }}
           onWaitForInclusion={async (context) => {
+            if (!isActiveSubmission(submissionDraft, context.signal)) {
+              throw new Error(creationSessionChanged);
+            }
             const { hash } = context;
             if (!hash) {
-              throw new Error("Transaction hash is missing.");
+              throw new Error(
+                intl.formatMessage({
+                  id: "ui.proposalFlow.hashMissing",
+                  defaultMessage: "Transaction hash is missing.",
+                }),
+              );
             }
             await waitForTransactionInclusion(
               settings.value.minaNodeUrl,
@@ -476,12 +700,25 @@ export function ProposalCreatePageContainer({
             return { hash };
           }}
           onPostInclusion={async (context) => {
+            if (!isActiveSubmission(submissionDraft, context.signal)) {
+              throw new Error(creationSessionChanged);
+            }
             if (!preparedFlowRef.current?.preparedTransaction) {
-              throw new Error("Prepared proposal metadata is missing.");
+              throw new Error(
+                intl.formatMessage({
+                  id: "ui.proposalFlow.metadataMissing",
+                  defaultMessage: "Prepared proposal metadata is missing.",
+                }),
+              );
             }
             const activeSubmissionDraft = submissionDraftRef.current;
             if (!activeSubmissionDraft) {
-              throw new Error("Proposal draft is missing.");
+              throw new Error(
+                intl.formatMessage({
+                  id: "ui.proposalFlow.draftMissing",
+                  defaultMessage: "Proposal draft is missing.",
+                }),
+              );
             }
             const proposalPublicKey =
               preparedFlowRef.current.preparedTransaction.proposalPublicKey;
@@ -501,7 +738,10 @@ export function ProposalCreatePageContainer({
               const message =
                 error instanceof Error
                   ? error.message
-                  : "Failed to submit proposal contents.";
+                  : intl.formatMessage({
+                      id: "ui.proposalFlow.contentSubmitFailed",
+                      defaultMessage: "Failed to submit proposal contents.",
+                    });
               updateProposalContentRetryRecord(proposalPublicKey, {
                 lastError: message,
               });
@@ -509,16 +749,13 @@ export function ProposalCreatePageContainer({
             }
           }}
           onComplete={() => {
+            if (!isActiveSubmission(submissionDraft)) return;
             const proposalPublicKey =
               preparedFlowRef.current?.preparedTransaction.proposalPublicKey;
             if (draftId) {
               removeDraft(draftId);
             }
-            setDialogOpen(false);
-            setSubmissionDraft(null);
-            submissionDraftRef.current = null;
-            setPreparedFlow(null);
-            preparedFlowRef.current = null;
+            clearSubmission();
             if (proposalPublicKey) {
               router.push(
                 `/proposals/${encodeURIComponent(proposalPublicKey)}`,
@@ -529,7 +766,8 @@ export function ProposalCreatePageContainer({
             }
           }}
           onError={(error) => {
-            setAppError(error.message);
+            if (isActiveSubmission(submissionDraft))
+              setAppError(error.message);
           }}
         />
       ) : null}

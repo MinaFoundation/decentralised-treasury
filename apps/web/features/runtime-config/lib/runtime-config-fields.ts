@@ -10,6 +10,9 @@
  * only `read-build-time-env.ts` needs the matching static reference.
  */
 export const RUNTIME_CONFIG_FIELDS = {
+  treasuryUiConfig: {
+    envNames: ["NEXT_PUBLIC_TREASURY_UI_CONFIG"],
+  },
   buildSha: {
     envNames: ["NEXT_PUBLIC_BUILD_SHA", "BUILD_SHA"],
     fallback: "unknown",

@@ -43,12 +43,19 @@ export async function fetchMinaAccountBalanceNanomina(
     publicKey: PublicKey.fromBase58(publicKeyBase58),
   });
 
-  if (!account) {
-    return "0";
+  if (
+    error &&
+    !(
+      error.statusCode === 404 &&
+      error.statusText ===
+        `fetchAccount: Account with public key ${publicKeyBase58} does not exist.`
+    )
+  ) {
+    throw error;
   }
 
-  if (error) {
-    throw error;
+  if (!account) {
+    return "0";
   }
 
   return account.balance.toString();

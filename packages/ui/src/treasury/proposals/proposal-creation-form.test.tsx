@@ -7,6 +7,9 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TreasuryIntlProvider } from "../../i18n";
+import { defaultTreasuryBudgetUiConfig } from "../../treasury-budget-config";
+import type { TreasuryBudget } from "../../treasury-budget";
 import { TreasuryProposalCreationForm } from "./proposal-creation-form";
 import {
   defaultProposalAcknowledgements,
@@ -46,7 +49,180 @@ afterEach(() => {
 });
 
 describe("TreasuryProposalCreationForm", () => {
-  it.each(["1", "9.999999999", "9.9999999999"])(
+  it("resets acceptance when the translated legal copy changes", () => {
+    const view = (message: string) => (
+      <TreasuryIntlProvider messages={{ "ui.proposalAcknowledgements.kyc.label": message }}>
+        <TreasuryProposalCreationForm {...validProposalProps} onSubmit={vi.fn()} />
+      </TreasuryIntlProvider>
+    );
+    const { rerender } = render(view("First KYC notice"));
+    for (const checkbox of screen.getAllByRole("checkbox")) fireEvent.click(checkbox);
+    expect(screen.getByRole("button", { name: "Create proposal" })).toHaveProperty("disabled", false);
+    rerender(view("Updated KYC notice"));
+    expect(screen.getByRole("checkbox", { name: "Updated KYC notice" })).toHaveProperty("checked", false);
+    expect(screen.getByRole("button", { name: "Create proposal" })).toHaveProperty("disabled", true);
+  });
+
+  it("formats the estimated KYC date using the configured locale and timezone", () => {
+    const deadline = "2026-11-25T13:45:00.000Z";
+    render(
+      <TreasuryIntlProvider locale="de-DE" messages={{
+        "ui.treasuryBudget.kycDeadline": "Geschätzte Frist: {date}.",
+      }}>
+        <TreasuryProposalCreationForm {...validProposalProps} kycDeadline={deadline} />
+      </TreasuryIntlProvider>,
+    );
+    const date = new Intl.DateTimeFormat("de-DE", {
+      timeZone: "UTC", year: "numeric", month: "short", day: "numeric",
+      hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+    }).format(new Date(deadline));
+    expect(screen.getByText(`Geschätzte Frist: ${date}.`)).toBeTruthy();
+  });
+
+  const budget: TreasuryBudget = {
+    liveBalance: "100000000000",
+    approvedUnpaid: "20000000000",
+    roundRequested: "36000000000",
+    roundPendingPayout: "40000000000",
+    roundProposalCount: 2,
+  };
+
+  it("updates the budget estimate while typing and keeps an over-budget request eligible", () => {
+    const onSubmit = vi.fn();
+    render(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        initialAmount="20"
+        budget={budget}
+        onSubmit={onSubmit}
+      />,
+    );
+    expect(
+      screen.getByText("Request: 20 MINA / estimated available: 40 MINA"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Treasury: 100 MINA · Approved unpaid: 20 MINA · Other round requests, including bonds: 40 MINA",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(defaultTreasuryBudgetUiConfig.text.overBudget),
+    ).toBeNull();
+    fireEvent.change(screen.getByLabelText("Amount"), {
+      target: { value: "45" },
+    });
+    expect(
+      screen.getByText("Request: 45 MINA / estimated available: 40 MINA"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(defaultTreasuryBudgetUiConfig.text.overBudget),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Amount").getAttribute("aria-invalid")).toBe(
+      "false",
+    );
+    acceptAcknowledgements();
+    const submit = screen.getByRole("button", { name: "Create proposal" });
+    expect(submit.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(submit);
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: "45" }),
+    );
+  });
+
+  it("keeps minimum validation when budget data is unavailable", () => {
+    render(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        initialAmount="9"
+      />,
+    );
+    expect(screen.getByText("Budget estimate unavailable.")).toBeTruthy();
+    expect(
+      screen.getByText("Minimum request: 10 MINA. Bond: 10% (1 MINA minimum)."),
+    ).toBeTruthy();
+    acceptAcknowledgements();
+    expect(
+      screen
+        .getByRole("button", { name: "Create proposal" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("hides creation budget advice in draft-only periods", () => {
+    render(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        currentPeriod="voting"
+        budget={budget}
+        initialAmount="45"
+      />,
+    );
+    expect(screen.queryByText(/Request: .*estimated available/)).toBeNull();
+    expect(
+      screen.queryByText(defaultTreasuryBudgetUiConfig.text.overBudget),
+    ).toBeNull();
+    expect(
+      screen.queryByText(defaultTreasuryBudgetUiConfig.text.bondRisk),
+    ).toBeNull();
+  });
+
+  it("shows configured support links and the estimated KYC deadline beside acceptance", () => {
+    render(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        kycDeadline="2026-12-15T18:00:00.000Z"
+        budgetConfig={{
+          ...defaultTreasuryBudgetUiConfig,
+          forumUrl: "https://example.com/forum",
+          discordUrl: "https://example.com/discord",
+        }}
+      />,
+    );
+    const note = screen.getByText(
+      "Complete KYC by the end of Voting. Estimated deadline: Dec 15, 2026, 06:00 PM UTC.",
+    );
+    const kyc = screen.getByRole("checkbox", {
+      name: acknowledgementLabels.kyc,
+    });
+    expect(kyc.getAttribute("aria-describedby")).toContain(note.id);
+    expect(
+      screen.getByRole("link", { name: "Forum" }).getAttribute("href"),
+    ).toBe("https://example.com/forum");
+    expect(
+      screen.getByRole("link", { name: "Discord" }).getAttribute("href"),
+    ).toBe("https://example.com/discord");
+    expect(
+      screen.getByText(defaultTreasuryBudgetUiConfig.text.bondRisk),
+    ).toBeTruthy();
+  });
+
+  it("uses the configured timezone and can turn off the KYC estimate", () => {
+    const { rerender } = render(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        kycDeadline="2026-12-15T18:00:00.000Z"
+        budgetConfig={{
+          ...defaultTreasuryBudgetUiConfig,
+          displayTimezone: "Asia/Tokyo",
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(/Estimated deadline: Dec 16, 2026, 03:00 AM GMT\+9/),
+    ).toBeTruthy();
+    rerender(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        budgetConfig={{
+          ...defaultTreasuryBudgetUiConfig,
+          kycDeadlineEnabled: false,
+        }}
+      />,
+    );
+    expect(screen.queryByText(/Complete KYC by the end of Voting/)).toBeNull();
+  });
+
+  it.each(["1", "9.999999999"])(
     "rejects %s MINA below the minimum",
     (amount) => {
       const onSubmit = vi.fn();
@@ -74,6 +250,42 @@ describe("TreasuryProposalCreationForm", () => {
       expect(onSubmit).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    "1e2",
+    "10.0000000001",
+    "16769767339.735956015",
+    "18446744073.709551616",
+  ])("blocks an unrepresentable amount: %s", (amount) => {
+    const onSubmit = vi.fn();
+    const { container } = render(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        initialAmount={amount}
+        onSubmit={onSubmit}
+      />,
+    );
+    expect(screen.getByText("Enter a valid MINA amount.")).toBeTruthy();
+    acceptAcknowledgements();
+    fireEvent.submit(container.querySelector("form")!);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("submits the largest principal whose payout fits UInt64 without rounding", () => {
+    const onSubmit = vi.fn();
+    const { container } = render(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        initialAmount="16769767339.735956014"
+        onSubmit={onSubmit}
+      />,
+    );
+    acceptAcknowledgements();
+    fireEvent.submit(container.querySelector("form")!);
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: "16,769,767,339.735956014" }),
+    );
+  });
 
   it.each([
     ["10", "1 MINA"],
@@ -228,6 +440,42 @@ describe("TreasuryProposalCreationForm", () => {
       0,
     );
     expect(submit).toHaveProperty("disabled", true);
+  });
+
+  it("does not submit twice after repeated form submission", () => {
+    const onSubmit = vi.fn();
+    const { container } = render(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        onSubmit={onSubmit}
+      />,
+    );
+    acceptAcknowledgements();
+    const form = container.querySelector("form")!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it("disables creation while configuration is unavailable and still saves drafts", () => {
+    const onSubmit = vi.fn();
+    const onSaveDraft = vi.fn();
+    const { container } = render(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        creationDisabled
+        onSubmit={onSubmit}
+        onSaveDraft={onSaveDraft}
+      />,
+    );
+    acceptAcknowledgements();
+    expect(
+      screen.getByRole("button", { name: "Create proposal" }),
+    ).toHaveProperty("disabled", true);
+    fireEvent.submit(container.querySelector("form")!);
+    fireEvent.click(screen.getByRole("button", { name: "Save as draft" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onSaveDraft).toHaveBeenCalledOnce();
   });
 
   it("opens and closes the KYC dialog without acceptance or submission", async () => {
@@ -433,6 +681,110 @@ describe("TreasuryProposalCreationForm", () => {
     );
     expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(
       0,
+    );
+  });
+
+  it("resets acceptance after a period transition and legal or endpoint changes", () => {
+    const view = render(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        currentPeriod="proposal"
+      />,
+    );
+    acceptAcknowledgements();
+    view.rerender(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        currentPeriod="voting"
+      />,
+    );
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    view.rerender(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        currentPeriod="proposal"
+      />,
+    );
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(
+      0,
+    );
+    acceptAcknowledgements();
+    const config = {
+      ...defaultProposalAcknowledgements,
+      description: "Updated legal notice",
+    };
+    view.rerender(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        currentPeriod="proposal"
+        acknowledgementsConfig={config}
+      />,
+    );
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(
+      0,
+    );
+    acceptAcknowledgements();
+    view.rerender(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        currentPeriod="proposal"
+        acknowledgementsConfig={config}
+        acknowledgementsContext="new-network"
+      />,
+    );
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(
+      0,
+    );
+  });
+
+  it("restores changed draft fields and clears earlier acceptance", () => {
+    const onSubmit = vi.fn();
+    const view = render(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        onSubmit={onSubmit}
+      />,
+    );
+    acceptAcknowledgements();
+    view.rerender(
+      <TreasuryProposalCreationForm
+        {...validProposalProps}
+        initialTitle=""
+        initialContent={"# Restored proposal\n\nRestored work"}
+        initialAmount="1,234.000000001"
+        initialRecipient="restored-recipient"
+        onSubmit={onSubmit}
+      />,
+    );
+    expect(screen.getByLabelText("Title")).toHaveProperty(
+      "value",
+      "Restored proposal",
+    );
+    expect(screen.getByLabelText("Content")).toHaveProperty(
+      "value",
+      "Restored work",
+    );
+    expect(screen.getByLabelText("Amount")).toHaveProperty(
+      "value",
+      "1234.000000001",
+    );
+    expect(screen.getByLabelText("Recipient")).toHaveProperty(
+      "value",
+      "restored-recipient",
+    );
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(
+      0,
+    );
+    fireEvent.submit(view.container.querySelector("form")!);
+    expect(onSubmit).not.toHaveBeenCalled();
+    acceptAcknowledgements();
+    fireEvent.submit(view.container.querySelector("form")!);
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: "# Restored proposal\n\nRestored work",
+        amount: "1,234.000000001",
+        recipient: "restored-recipient",
+      }),
     );
   });
 

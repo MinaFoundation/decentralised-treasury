@@ -1,4 +1,14 @@
 import { type JSX, useEffect, useMemo, useState } from "react";
+import {
+  BOND_AMOUNT_DIVISOR,
+  parseProposalAmountMinaToNanomina,
+} from "@repo/sdk/src/utils/proposal-amount.js";
+import {
+  TreasuryBudgetSummary,
+  TreasuryFundingSummary,
+} from "../budget/treasury-budget-summary";
+import type { TreasuryBudget } from "../budget/treasury-budget";
+import { defaultTreasuryBudgetUiConfig } from "../budget/treasury-budget-config";
 import { TreasuryStatusFooter } from "../footer/treasury-status-footer";
 import {
   TreasuryWalletHeader,
@@ -372,6 +382,7 @@ const connectedWalletAccountInfo = {
 } satisfies NonNullable<TreasuryWalletHeaderProps["walletAccountInfo"]>;
 
 function DashboardWithFullHeader({
+  budget,
   treasuryPaused = false,
   loading = false,
   proposalsEmpty = false,
@@ -389,6 +400,7 @@ function DashboardWithFullHeader({
   onSettingsSave,
   onProposalClick,
 }: {
+  budget?: TreasuryBudget;
   treasuryPaused?: boolean;
   loading?: boolean;
   proposalsEmpty?: boolean;
@@ -464,7 +476,19 @@ function DashboardWithFullHeader({
           walletConnectStatus={walletConnectStatus}
           walletAddress={walletAddress}
           walletAccountInfo={walletAccountInfo}
-          treasuryBalance="12400000"
+          treasuryBalance={budget?.liveBalance ?? "12400000"}
+          budgetSummary={
+            budget ? (
+              <TreasuryFundingSummary
+                budget={budget}
+                config={{
+                  ...defaultTreasuryBudgetUiConfig,
+                  fundingPhaseName: "Example funding phase",
+                  fundingPhaseAllocationMina: "1,000,000",
+                }}
+              />
+            ) : undefined
+          }
           isWalletAvailable={isWalletAvailable}
           onCreateProposalClick={onCreateProposalClick}
           onConnectWalletClick={onConnectWalletClick}
@@ -493,6 +517,8 @@ function DashboardWithFullHeader({
           />
 
           <div className="h-px w-full bg-border/60" aria-hidden="true" />
+
+          {budget ? <TreasuryBudgetSummary budget={budget} /> : null}
 
           <ProposalsTableComponent
             entries={displayedEntries}
@@ -556,6 +582,43 @@ export const LifecycleDashboard = {
   render: (args: DashboardStoryArgs) => <DashboardWithFullHeader {...args} />,
 };
 
+function buildDashboardBudget(
+  entries: TreasuryProposalTableEntry[],
+): TreasuryBudget {
+  let requested = 0n;
+  let pendingPayout = 0n;
+  let approvedUnpaid = 0n;
+  for (const entry of entries) {
+    const amount = parseProposalAmountMinaToNanomina(
+      entry.requestedAmount.replace(/\s*MINA$/, ""),
+    );
+    const payout = amount + amount / BigInt(BOND_AMOUNT_DIVISOR);
+    requested += amount;
+    if (entry.stage === "Approved") approvedUnpaid += payout;
+    else if (entry.stage !== "Rejected") pendingPayout += payout;
+  }
+  // This example assumes no round payouts and 8,850 MINA of older approved dues.
+  approvedUnpaid += 8_850_000_000_000n;
+  return {
+    liveBalance: "1000000000000000",
+    approvedUnpaid: approvedUnpaid.toString(),
+    roundRequested: requested.toString(),
+    roundPendingPayout: pendingPayout.toString(),
+    roundProposalCount: entries.length,
+  };
+}
+
+export const BudgetOverview = {
+  render: (args: DashboardStoryArgs) => {
+    return (
+      <DashboardWithFullHeader
+        {...args}
+        budget={buildDashboardBudget(proposalEntries)}
+      />
+    );
+  },
+};
+
 export const ProposalPeriodDashboard = {
   render: (args: DashboardStoryArgs) => (
     <DashboardWithFullHeader
@@ -568,8 +631,19 @@ export const ProposalPeriodDashboard = {
         periodEndsIn: "3 days 10 hours",
       })}
       proposalEntriesOverride={proposalPeriodEntries}
+      budget={args.budget ?? buildDashboardBudget(proposalPeriodEntries)}
     />
   ),
+};
+
+export const ProposalPeriodOverBudget = {
+  ...ProposalPeriodDashboard,
+  args: {
+    budget: {
+      ...buildDashboardBudget(proposalPeriodEntries),
+      liveBalance: "200000000000000",
+    },
+  },
 };
 
 export const ExplorationPeriodDashboard = {
@@ -682,6 +756,7 @@ export const PausedTreasuryDashboard = {
 };
 
 interface DashboardStoryArgs {
+  budget?: TreasuryBudget;
   onCreateProposalClick?: TreasuryWalletHeaderProps["onCreateProposalClick"];
   onConnectWalletClick?: TreasuryWalletHeaderProps["onConnectWalletClick"];
   onInstallWalletClick?: TreasuryWalletHeaderProps["onInstallWalletClick"];

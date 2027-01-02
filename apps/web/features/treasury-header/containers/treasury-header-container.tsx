@@ -1,8 +1,13 @@
 "use client";
 
+import { useTreasuryBudgetUiConfig } from "@repo/ui/treasury-budget-config";
+
 import { useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { TreasuryWalletHeader } from "@repo/ui/treasury-header";
+import { TreasuryFundingSummary } from "@repo/ui/treasury-budget";
+import { useTreasuryBudget } from "../../treasury-budget/hooks/use-treasury-budget";
+import { getTreasuryBudgetUiConfig } from "../../treasury-budget/lib/treasury-budget-ui-config";
 import { buildTreasuryHeaderProps } from "./treasury-header-view-model";
 import { useEndpointSettings } from "../../endpoint-settings/hooks/use-endpoint-settings";
 import { useEndpointSettingsState } from "../../endpoint-settings/store/endpoint-settings-store.selectors";
@@ -19,9 +24,13 @@ import { useProposalDrafts } from "../../proposals/hooks/use-proposal-drafts";
 
 export function TreasuryHeaderContainer() {
   const router = useRouter();
+  const defaultBudgetConfig = useTreasuryBudgetUiConfig();
   const pathname = usePathname();
   const search = useHeaderSearchState();
   const treasury = useTreasuryState();
+  const { budget, loading: budgetLoading } = useTreasuryBudget(
+    treasury.currentLifecycleId,
+  );
   const settings = useEndpointSettingsState();
   const setSearchQuery = useTreasuryHeaderStore(
     (state) => state.setSearchQuery,
@@ -78,5 +87,16 @@ export function TreasuryHeaderContainer() {
     ],
   );
 
-  return <TreasuryWalletHeader {...headerProps} />;
+  return (
+    <TreasuryWalletHeader
+      {...headerProps}
+      budgetSummary={
+        <TreasuryFundingSummary
+          budget={budget}
+          loading={budgetLoading}
+          config={getTreasuryBudgetUiConfig(defaultBudgetConfig)}
+        />
+      }
+    />
+  );
 }

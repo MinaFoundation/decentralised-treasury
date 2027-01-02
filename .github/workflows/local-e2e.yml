@@ -37,7 +37,8 @@ concurrency:
 
 jobs:
   service-cli-and-browser:
-    runs-on: ubuntu-latest
+    # Playwright 1.59 does not support the Ubuntu 26.04 image behind ubuntu-latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
       E2E_RUN_ID: ci-${{ github.run_id }}-${{ github.run_attempt }}

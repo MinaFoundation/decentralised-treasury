@@ -1,7 +1,12 @@
 "use client";
 
+import { useTreasuryBudgetUiConfig } from "@repo/ui/treasury-budget-config";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { TreasuryBudgetSummary } from "@repo/ui/treasury-budget";
+import { useTreasuryBudget } from "../../treasury-budget/hooks/use-treasury-budget";
+import { getTreasuryBudgetUiConfig } from "../../treasury-budget/lib/treasury-budget-ui-config";
 import { withMinimumLoadingDuration } from "../../app-shell/lib/minimum-loading-duration";
 import { useAppShellStore } from "../../app-shell/store/app-shell-store";
 import { useEndpointSettingsState } from "../../endpoint-settings/store/endpoint-settings-store.selectors";
@@ -88,6 +93,7 @@ export function DashboardContainer({
   initialLifecycleId?: number;
 } = {}) {
   const router = useRouter();
+  const defaultBudgetConfig = useTreasuryBudgetUiConfig();
   const settings = useEndpointSettingsState();
   const treasury = useTreasuryState();
   const refreshToken = useMinaBlockStore((state) => state.refreshToken);
@@ -131,6 +137,8 @@ export function DashboardContainer({
   }, [currentLifecycleId, followCurrentLifecycle]);
 
   const effectiveLifecycleId = selectedLifecycleId ?? currentLifecycleId;
+  const { budget, loading: budgetLoading } =
+    useTreasuryBudget(effectiveLifecycleId);
   const hasResolvedTreasuryStatus = treasury.health.updatedAt !== null;
   const isHistoricalLifecycle =
     effectiveLifecycleId !== undefined &&
@@ -354,6 +362,11 @@ export function DashboardContainer({
         periodMetadata={lifecycleMetadata}
       />
       <div className="h-px w-full bg-border/60" aria-hidden="true" />
+      <TreasuryBudgetSummary
+        budget={budget}
+        loading={budgetLoading}
+        config={getTreasuryBudgetUiConfig(defaultBudgetConfig)}
+      />
       <TableComponent
         entries={entries}
         loading={loading}

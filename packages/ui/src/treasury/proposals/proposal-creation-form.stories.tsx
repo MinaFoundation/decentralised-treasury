@@ -1,4 +1,8 @@
 import { type JSX, useState } from "react";
+import { TreasuryIntlProvider } from "../../i18n";
+import { BOND_AMOUNT_DIVISOR } from "@repo/sdk/src/utils/proposal-amount.js";
+import type { TreasuryBudget } from "../../treasury-budget";
+import { defaultTreasuryBudgetUiConfig } from "../../treasury-budget-config";
 import { Button } from "../../components/ui/button";
 import { ProposalAcknowledgements } from "./proposal-acknowledgements";
 import { TreasuryTransactionFlowDialog } from "../../treasury/transactions/transaction-flow-dialog";
@@ -27,6 +31,14 @@ function AcknowledgementsStory(): JSX.Element {
   );
 }
 
+const proposalBudget: TreasuryBudget = {
+  liveBalance: "1000000000000000",
+  approvedUnpaid: "200000000000000",
+  roundRequested: "300000000000000",
+  roundPendingPayout: "330000000000000",
+  roundProposalCount: 3,
+};
+
 export const Default = {
   render: (): JSX.Element => (
     <div className="mx-auto w-full max-w-6xl p-6">
@@ -38,6 +50,8 @@ export const Default = {
         eligibleVotingWeight="360000"
         onSaveDraft={() => {}}
         initialTitle="Governance office-hours expansion"
+        budget={proposalBudget}
+        kycDeadline="2026-12-15T18:00:00.000Z"
         initialAmount="96000"
         initialRecipient="B62qrecipientAmbassador1111111111111111111111111111111111"
         initialContent={`# Governance office-hours expansion
@@ -51,6 +65,58 @@ Expand recurring governance office hours and contributor support sessions across
 - weekly office hours
 - facilitator stipends
 - reporting and follow-up`}
+      />
+    </div>
+  ),
+};
+
+export const OverBudget = {
+  render: (): JSX.Element => (
+    <div className="mx-auto w-full max-w-6xl p-6">
+      <TreasuryProposalCreationForm
+        lifecycleId={12}
+        currentPeriod="proposal"
+        connectedWalletAddress="wallet"
+        initialTitle="Community support"
+        initialContent={"## Summary\n\nSupport community contributors."}
+        initialRecipient="recipient"
+        initialAmount="500000"
+        budget={proposalBudget}
+      />
+    </div>
+  ),
+};
+
+export const LocalizedMessages = {
+  parameters: {
+    docs: { description: { story: "Partial German catalog for layout checks. Untranslated legal paragraphs retain the English source." } },
+  },
+  render: (): JSX.Element => (
+    <TreasuryIntlProvider locale="de-DE" messages={{
+      "ui.treasuryBudget.requestBudget": "Antrag: {request} MINA / geschätzt verfügbar: {available} MINA",
+      "ui.treasuryBudget.kycDeadline": "Geschätzte KYC-Frist: {date}.",
+      "ui.proposalAcknowledgements.title": "Erforderliche Bestätigungen",
+      "ui.proposalAcknowledgements.description": "Bestätigen Sie beide Hinweise, bevor Sie diesen Antrag erstellen.",
+      "ui.proposalAcknowledgements.readMore": "Mehr erfahren",
+      "ui.proposalAcknowledgements.close": "Schließen",
+      "ui.proposalAcknowledgements.kyc.title": "Identitätsprüfung erforderlich",
+    }}>
+      <Default.render />
+    </TreasuryIntlProvider>
+  ),
+};
+
+export const BudgetUnavailable = {
+  render: (): JSX.Element => (
+    <div className="mx-auto w-full max-w-6xl p-6">
+      <TreasuryProposalCreationForm
+        lifecycleId={12}
+        currentPeriod="proposal"
+        connectedWalletAddress="wallet"
+        initialTitle="Community support"
+        initialContent={"## Summary\n\nSupport community contributors."}
+        initialRecipient="recipient"
+        initialAmount="96000"
       />
     </div>
   ),
@@ -98,7 +164,9 @@ export const WithTransactionFlow = {
 };
 
 function ProposalCreationTransactionStory(): JSX.Element {
-  const [draft, setDraft] = useState<TreasuryProposalCreationDraft | null>(null);
+  const [draft, setDraft] = useState<TreasuryProposalCreationDraft | null>(
+    null,
+  );
   const [dialogOpen, setDialogOpen] = useState(false);
 
   return (
@@ -109,6 +177,13 @@ function ProposalCreationTransactionStory(): JSX.Element {
         connectedWalletAddress="B62qkEdNmGbUVaUnVtwMeMo9G1QBgfp9c3K7j4FbmXn21zG8ssvaPvi"
         treasuryBalance="24000000"
         eligibleVotingWeight="360000"
+        budget={proposalBudget}
+        kycDeadline="2026-12-15T18:00:00.000Z"
+        budgetConfig={{
+          ...defaultTreasuryBudgetUiConfig,
+          forumUrl: "https://example.com/forum",
+          discordUrl: "https://example.com/discord",
+        }}
         onSaveDraft={(nextDraft) => {
           setDraft(nextDraft);
         }}
@@ -161,7 +236,10 @@ Expand recurring governance office hours and contributor support sessions across
         summaryItems={
           draft
             ? [
-                { label: "Lifecycle", value: `Lifecycle ${draft.lifecycleId ?? "-"}` },
+                {
+                  label: "Lifecycle",
+                  value: `Lifecycle ${draft.lifecycleId ?? "-"}`,
+                },
                 { label: "Title", value: extractProposalTitle(draft.content) },
                 { label: "Recipient", value: draft.recipient, mono: true },
                 { label: "Amount", value: `${draft.amount} MINA` },
@@ -207,7 +285,7 @@ function formatBondAmount(amount: string): string {
   }
   return new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 0,
-  }).format(Math.floor(normalized / 10));
+  }).format(Math.floor(normalized / BOND_AMOUNT_DIVISOR));
 }
 
 function delay(ms: number): Promise<void> {

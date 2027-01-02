@@ -25,6 +25,8 @@ export function useTreasuryHeaderBalance(): void {
       loadedIdentityRef.current = null;
       setTreasuryState({
         balance: undefined,
+        balanceSource: undefined,
+        balanceRefreshToken: undefined,
         error: null,
         loading: false,
       });
@@ -32,12 +34,16 @@ export function useTreasuryHeaderBalance(): void {
     }
 
     let cancelled = false;
-    const identity = `${minaNodeUrl}:${treasuryOwnerAddress}`;
+    const identity = JSON.stringify([minaNodeUrl, treasuryOwnerAddress]);
     const isInitialLoad = loadedIdentityRef.current !== identity;
 
     const load = async () => {
       setTreasuryState({
-        ...(isInitialLoad ? { balance: undefined } : {}),
+        ...(isInitialLoad ? {
+          balance: undefined,
+          balanceSource: undefined,
+          balanceRefreshToken: undefined,
+        } : {}),
         loading: isInitialLoad,
         error: null,
       });
@@ -51,6 +57,8 @@ export function useTreasuryHeaderBalance(): void {
         if (!cancelled) {
           setTreasuryState({
             balance,
+            balanceSource: identity,
+            balanceRefreshToken: refreshToken,
             loading: false,
             error: null,
           });

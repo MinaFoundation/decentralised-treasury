@@ -303,6 +303,7 @@ Keep private values out of browser and API environments.
 | `NEXT_PUBLIC_LEDGER_SIGNER_ACCOUNT_INDEX`                           | Browser Ledger account index.              |
 | `NEXT_PUBLIC_LIFECYCLE_PERIOD_DURATION`                             | Browser contract compile duration.         |
 | `NEXT_PUBLIC_SLOT_DURATION_MS`                                      | Browser time estimate per slot.            |
+| `NEXT_PUBLIC_TREASURY_UI_CONFIG`                                    | Optional JSON for browser UI settings.     |
 | `NEXT_PUBLIC_PROOFS_ENABLED`                                        | Browser proof-mode input.                  |
 | `NEXT_PUBLIC_VOTE_REDUCER_VERIFICATION_KEY_JSON`                    | Vote proof verification key.               |
 | `NEXT_PUBLIC_STAKING_LEDGER_TO_VOTING_LEDGER_VERIFICATION_KEY_JSON` | Staking proof verification key.            |

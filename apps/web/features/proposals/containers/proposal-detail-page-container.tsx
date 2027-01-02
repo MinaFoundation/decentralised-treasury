@@ -2,17 +2,30 @@
 
 import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { useRouter } from "next/navigation";
+import { useTreasuryIntl } from "@repo/ui/i18n";
 import { Skeleton } from "@repo/ui/components/ui/skeleton";
+import { formatBudgetMina } from "@repo/ui/treasury-budget";
+import {
+  defaultTreasuryBudgetUiConfig,
+  formatBudgetText,
+  type TreasuryBudgetUiConfig,
+  useTreasuryBudgetUiConfig,
+} from "@repo/ui/treasury-budget-config";
+import { useTreasuryBudget } from "../../treasury-budget/hooks/use-treasury-budget";
+import { getTreasuryBudgetUiConfig } from "../../treasury-budget/lib/treasury-budget-ui-config";
+import { fetchMinaAccountBalanceNanomina } from "../../treasury-header/lib/mina-accounts";
 import { TreasuryProposalDetail } from "@repo/ui/treasury-proposal-detail";
 import { TreasuryTransactionFlowDialog } from "@repo/ui/treasury-transaction-flow-dialog";
 import type { TreasuryTransactionSummaryItem } from "@repo/ui/treasury-transaction-flow-dialog";
 import { withMinimumLoadingDuration } from "../../app-shell/lib/minimum-loading-duration";
 import { useAppShellStore } from "../../app-shell/store/app-shell-store";
 import { useEndpointSettingsState } from "../../endpoint-settings/store/endpoint-settings-store.selectors";
+import { useEndpointSettingsStore } from "../../endpoint-settings/store/endpoint-settings-store";
 import { useMinaBlockStore } from "../../mina-blocks/store/mina-block-store";
 import { getRuntimeConfig } from "../../runtime-config/lib/get-runtime-config";
 import { resolveProofsEnabled as parseProofsEnabled } from "../../runtime-config/lib/resolve-proofs-enabled";
 import { useTreasuryState } from "../../treasury/store/treasury-store.selectors";
+import { useTreasuryStore } from "../../treasury/store/treasury-store";
 import { useWalletSession } from "../../treasury-header/hooks/use-wallet-session";
 import {
   fetchProposalExecutionsPage,
@@ -52,6 +65,7 @@ interface PreparedVoteFlow {
 }
 
 interface PreparedExecuteFlow {
+  session: ExecuteFlowSession;
   routeProposalId: string;
   amount: string;
   preparedTransaction: PreparedExecuteProposalTransaction;
@@ -74,12 +88,39 @@ interface VoteFlowSession {
 }
 
 interface ExecuteFlowSession {
+  endpointKey: string;
+  networkId?: string;
   routeProposalId: string;
   proposal: DetailProposal;
   amount: string;
   senderAddress: string | null;
   minaNodeUrl: string;
   treasuryOwnerContractAddress: string;
+}
+
+function getExecuteEndpointKey(): string {
+  const { value } = useEndpointSettingsStore.getState();
+  return JSON.stringify([
+    value.apiUrl,
+    value.minaNodeUrl,
+    value.networkId,
+    getRuntimeConfig().treasuryOwnerContractAddress,
+  ]);
+}
+
+function getExecuteProposalKey(proposal: DetailProposal | null): string {
+  return JSON.stringify([
+    proposal?.proposalAddress,
+    proposal?.recipient,
+    proposal?.lifecycleId,
+    proposal?.contractStatus,
+    proposal?.isPaused,
+    proposal?.requestedAmount,
+    proposal?.totalPayoutAmount,
+    proposal?.paidOutAmount,
+    proposal?.remainingPayoutAmount,
+    proposal?.payoutAmountIntegrity,
+  ]);
 }
 
 const PROPOSAL_DETAIL_SKELETON_LINE_WIDTHS = [
@@ -162,6 +203,7 @@ function ProposalDetailTableSkeleton(): JSX.Element {
 }
 
 function ProposalDetailPageSkeleton(): JSX.Element {
+  const intl = useTreasuryIntl();
   return (
     <div
       className="space-y-6"
@@ -170,7 +212,12 @@ function ProposalDetailPageSkeleton(): JSX.Element {
       aria-busy="true"
       data-component="proposal-detail-loading"
     >
-      <span className="sr-only">Loading proposal details</span>
+      <span className="sr-only">
+        {intl.formatMessage({
+          id: "ui.proposalFlow.loadingDetail",
+          defaultMessage: "Loading proposal details",
+        })}
+      </span>
       <div
         className="grid items-start gap-6 lg:grid-cols-[1.75fr,0.78fr]"
         aria-hidden="true"
@@ -286,21 +333,60 @@ function buildVoteSummaryItems(
   proposal: NonNullable<ReturnType<typeof mapProposalItemToDetailProposal>>,
   vote: ProposalVoteChoice,
   votingWeight: string | null | undefined,
+  intl: ReturnType<typeof useTreasuryIntl>,
 ): TreasuryTransactionSummaryItem[] {
   const proposalTitle =
     proposal.title && proposal.title !== proposal.id
       ? proposal.title
-      : "Untitled proposal";
+      : intl.formatMessage({
+          id: "ui.proposalFlow.untitledProposal",
+          defaultMessage: "Untitled proposal",
+        });
 
   return [
-    { label: "Proposal title", value: proposalTitle },
-    { label: "Vote", value: vote.charAt(0).toUpperCase() + vote.slice(1) },
     {
-      label: "Proposal address",
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.proposalTitle",
+        defaultMessage: "Proposal title",
+      }),
+      value: proposalTitle,
+    },
+    {
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.vote",
+        defaultMessage: "Vote",
+      }),
+      value:
+        vote === "yay"
+          ? intl.formatMessage({
+              id: "ui.proposalFlow.voteYay",
+              defaultMessage: "Yay",
+            })
+          : vote === "nay"
+            ? intl.formatMessage({
+                id: "ui.proposalFlow.voteNay",
+                defaultMessage: "Nay",
+              })
+            : intl.formatMessage({
+                id: "ui.proposalFlow.voteAbstain",
+                defaultMessage: "Abstain",
+              }),
+    },
+    {
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.proposalAddress",
+        defaultMessage: "Proposal address",
+      }),
       value: proposal.proposalAddress ?? "-",
       mono: true,
     },
-    { label: "Voting weight", value: votingWeight ?? "-" },
+    {
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.votingWeight",
+        defaultMessage: "Voting weight",
+      }),
+      value: votingWeight ?? "-",
+    },
   ];
 }
 
@@ -308,13 +394,56 @@ function buildExecuteSummaryItems(
   proposal: NonNullable<ReturnType<typeof mapProposalItemToDetailProposal>>,
   recipient: string,
   amount: string,
+  budgetConfig: TreasuryBudgetUiConfig,
+  intl: ReturnType<typeof useTreasuryIntl>,
 ): TreasuryTransactionSummaryItem[] {
+  const requested = parsePayoutMina(amount);
+  const remaining =
+    proposal.remainingPayoutAmount &&
+    /^\d+$/.test(proposal.remainingPayoutAmount)
+      ? BigInt(proposal.remainingPayoutAmount)
+      : null;
   return [
-    { label: "Proposal", value: proposal.id },
-    { label: "Recipient wallet", value: recipient, mono: true },
-    { label: "Amount to pay out", value: `${amount} MINA` },
     {
-      label: "Proposal address",
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.proposal",
+        defaultMessage: "Proposal",
+      }),
+      value: proposal.id,
+    },
+    {
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.recipientWallet",
+        defaultMessage: "Recipient wallet",
+      }),
+      value: recipient,
+      mono: true,
+    },
+    {
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.payoutAmount",
+        defaultMessage: "Amount to pay out",
+      }),
+      value: `${amount} MINA`,
+    },
+    ...(remaining !== null && requested !== null
+      ? [
+          {
+            label: budgetConfig.text.payoutReviewUnpaidLabel,
+            value: formatBudgetText(budgetConfig.text.payoutReviewUnpaid, {
+              amount: formatBudgetMina(
+                remaining > requested ? remaining - requested : 0n,
+                intl.locale,
+              ),
+            }),
+          },
+        ]
+      : []),
+    {
+      label: intl.formatMessage({
+        id: "ui.proposalFlow.proposalAddress",
+        defaultMessage: "Proposal address",
+      }),
       value: proposal.proposalAddress ?? proposal.id,
       mono: true,
     },
@@ -398,6 +527,7 @@ export function ProposalDetailPageContainer({
   proposalId,
 }: ProposalDetailPageContainerProps): JSX.Element {
   const router = useRouter();
+  const intl = useTreasuryIntl();
   const settings = useEndpointSettingsState();
   const treasury = useTreasuryState();
   const { wallet, connectWallet, signAndSubmitZkapp } = useWalletSession();
@@ -407,6 +537,16 @@ export function ProposalDetailPageContainer({
   const proofsEnabled = resolveProofsEnabled();
   const { compile, buildAndProveVoteProposal, buildAndProveExecuteProposal } =
     useProposalProverWorker(proofsEnabled);
+  const proposalBudgetRevision = JSON.stringify([
+    settings.value.apiUrl,
+    settings.value.minaNodeUrl,
+    settings.value.networkId,
+    getRuntimeConfig().treasuryOwnerContractAddress,
+    proposalId,
+    refreshToken,
+  ]);
+  const [loadedProposalBudgetRevision, setLoadedProposalBudgetRevision] =
+    useState<string | null>(null);
   const [proposal, setProposal] = useState<ReturnType<
     typeof mapProposalItemToDetailProposal
   > | null>(null);
@@ -448,6 +588,41 @@ export function ProposalDetailPageContainer({
   );
   const preparedVoteFlowRef = useRef<PreparedVoteFlow | null>(null);
   const preparedExecuteFlowRef = useRef<PreparedExecuteFlow | null>(null);
+  const executeSessionRef = useRef(executeSession);
+  executeSessionRef.current = executeSession;
+  // Set after the wallet sends the payout. Data changes must not close the
+  // dialog after that, because the payout itself changes the proposal data.
+  const sentExecuteSessionRef = useRef<ExecuteFlowSession | null>(null);
+  const isExecuteSessionSent = () =>
+    sentExecuteSessionRef.current !== null &&
+    sentExecuteSessionRef.current === executeSessionRef.current;
+  const proposalRefreshFailedRef = useRef(false);
+  const executeEndpointKey = getExecuteEndpointKey();
+  const executeProposalKey = getExecuteProposalKey(proposal);
+  const executeContext = {
+    proposalId,
+    walletAddress: wallet.address ?? null,
+    walletStatus: wallet.status,
+    proposalKey: executeProposalKey,
+    open: executeDialogOpen,
+  };
+  const executeContextRef = useRef(executeContext);
+  executeContextRef.current = executeContext;
+  const isCurrentExecuteSession = (
+    session: ExecuteFlowSession,
+    signal: AbortSignal,
+  ) =>
+    !signal.aborted &&
+    executeSessionRef.current === session &&
+    !proposalRefreshFailedRef.current &&
+    session.endpointKey === getExecuteEndpointKey() &&
+    executeContextRef.current.open &&
+    executeContextRef.current.proposalId === session.routeProposalId &&
+    executeContextRef.current.walletStatus === "connected" &&
+    executeContextRef.current.walletAddress === session.senderAddress &&
+    executeContextRef.current.proposalKey ===
+      getExecuteProposalKey(session.proposal) &&
+    !useTreasuryStore.getState().paused;
   const loadedProposalKeyRef = useRef<string | null>(null);
   const loadedVotesQueryRef = useRef<string | null>(null);
   const loadedExecutionsQueryRef = useRef<string | null>(null);
@@ -481,6 +656,21 @@ export function ProposalDetailPageContainer({
     setPreparedExecuteFlow(null);
     preparedExecuteFlowRef.current = null;
   }, [proposalId, wallet.address]);
+
+  useEffect(() => {
+    if (isExecuteSessionSent()) return;
+    setExecuteDialogOpen(false);
+    setExecuteSession(null);
+    setPreparedExecuteFlow(null);
+    preparedExecuteFlowRef.current = null;
+  }, [executeEndpointKey, executeProposalKey, wallet.status, treasury.paused]);
+
+  useEffect(
+    () => () => {
+      executeSessionRef.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!settings.hydrated) {
@@ -521,7 +711,9 @@ export function ProposalDetailPageContainer({
         const nextPresentedProposal = nextProposal
           ? mapProposalItemToDetailProposal(nextProposal)
           : null;
+        proposalRefreshFailedRef.current = false;
         setProposal(nextPresentedProposal);
+        setLoadedProposalBudgetRevision(proposalBudgetRevision);
         loadedProposalKeyRef.current = proposalKey;
         if (!nextPresentedProposal?.proposalAddress) {
           setVotes([]);
@@ -537,6 +729,15 @@ export function ProposalDetailPageContainer({
           return;
         }
 
+        proposalRefreshFailedRef.current = true;
+        if (!isExecuteSessionSent()) {
+          executeSessionRef.current = null;
+          setExecuteDialogOpen(false);
+          setExecuteSession(null);
+          setPreparedExecuteFlow(null);
+          preparedExecuteFlowRef.current = null;
+        }
+
         if (isInitialProposalLoad) {
           setProposal(null);
           setVotes([]);
@@ -549,7 +750,10 @@ export function ProposalDetailPageContainer({
         setAppError(
           error instanceof Error
             ? error.message
-            : "Failed to fetch proposal detail.",
+            : intl.formatMessage({
+                id: "ui.proposalFlow.detailFetchFailed",
+                defaultMessage: "Failed to fetch proposal detail.",
+              }),
         );
       })
       .finally(() => {
@@ -563,8 +767,10 @@ export function ProposalDetailPageContainer({
     };
   }, [
     proposalId,
+    proposalBudgetRevision,
     refreshToken,
     setAppError,
+    intl,
     settings.hydrated,
     settings.value.apiUrl,
   ]);
@@ -613,7 +819,10 @@ export function ProposalDetailPageContainer({
           setAppError(
             error instanceof Error
               ? error.message
-              : "Failed to fetch proposal votes.",
+              : intl.formatMessage({
+                  id: "ui.proposalFlow.votesFetchFailed",
+                  defaultMessage: "Failed to fetch proposal votes.",
+                }),
           );
         }
       })
@@ -633,6 +842,7 @@ export function ProposalDetailPageContainer({
     proposal?.proposalAddress,
     refreshToken,
     setAppError,
+    intl,
     settings.hydrated,
     settings.value.apiUrl,
     votesPage,
@@ -686,7 +896,10 @@ export function ProposalDetailPageContainer({
           setAppError(
             error instanceof Error
               ? error.message
-              : "Failed to fetch proposal executions.",
+              : intl.formatMessage({
+                  id: "ui.proposalFlow.executionsFetchFailed",
+                  defaultMessage: "Failed to fetch proposal executions.",
+                }),
           );
         }
       })
@@ -708,11 +921,14 @@ export function ProposalDetailPageContainer({
     proposal?.proposalAddress,
     refreshToken,
     setAppError,
+    intl,
     settings.hydrated,
     settings.value.apiUrl,
   ]);
 
   const hasConnectedWallet = wallet.status === "connected";
+  const { budget } = useTreasuryBudget(treasury.currentLifecycleId);
+  const budgetConfig = getTreasuryBudgetUiConfig(useTreasuryBudgetUiConfig());
   const presentedProposal = useMemo(
     () =>
       proposal
@@ -812,7 +1028,10 @@ export function ProposalDetailPageContainer({
       const message =
         error instanceof Error
           ? error.message
-          : "Failed to retry proposal content upload.";
+          : intl.formatMessage({
+              id: "ui.proposalFlow.contentRetryFailed",
+              defaultMessage: "Failed to retry proposal content upload.",
+            });
       setContentRetryError(message);
       updateProposalContentRetryRecord(proposalPublicKey, {
         lastError: message,
@@ -825,7 +1044,12 @@ export function ProposalDetailPageContainer({
 
   const openVoteSession = (vote: ProposalVoteChoice): void => {
     if (!presentedProposal?.proposalAddress) {
-      setAppError("Proposal public key is missing.");
+      setAppError(
+        intl.formatMessage({
+          id: "ui.proposalFlow.publicKeyMissing",
+          defaultMessage: "Proposal public key is missing.",
+        }),
+      );
       return;
     }
     setVoteSession({
@@ -857,11 +1081,17 @@ export function ProposalDetailPageContainer({
     return (
       <section className="rounded-2xl border border-border/70 bg-card p-6 shadow-sm">
         <h2 className="text-xl font-semibold tracking-tight">
-          Proposal not found
+          {intl.formatMessage({
+            id: "ui.proposalFlow.notFoundTitle",
+            defaultMessage: "Proposal not found",
+          })}
         </h2>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-          The selected proposal could not be found in the current indexed
-          dataset.
+          {intl.formatMessage({
+            id: "ui.proposalFlow.notFoundDescription",
+            defaultMessage:
+              "The selected proposal could not be found in the current indexed dataset.",
+          })}
         </p>
       </section>
     );
@@ -871,6 +1101,24 @@ export function ProposalDetailPageContainer({
     <section>
       <TreasuryProposalDetail
         proposal={presentedProposal}
+        budget={
+          loadedProposalBudgetRevision === proposalBudgetRevision
+            ? budget
+            : undefined
+        }
+        budgetConfig={budgetConfig}
+        liveTreasuryBalance={
+          treasury.loading ||
+          treasury.error ||
+          treasury.balanceRefreshToken !== refreshToken ||
+          treasury.balanceSource !==
+            JSON.stringify([
+              settings.value.minaNodeUrl,
+              getRuntimeConfig().treasuryOwnerContractAddress,
+            ])
+            ? null
+            : treasury.balance
+        }
         votes={votes}
         executions={executions}
         votesPagination={{
@@ -931,14 +1179,25 @@ export function ProposalDetailPageContainer({
           router.push(`/?lifecycleId=${lifecycleId}`);
         }}
         onExecutePayoutClick={(amount) => {
+          if (proposalRefreshFailedRef.current) {
+            setAppError(budgetConfig.text.payoutDataUnavailable);
+            return;
+          }
           if (
             !presentedProposal.proposalAddress ||
             !presentedProposal.recipient
           ) {
-            setAppError("Proposal execution details are missing.");
+            setAppError(
+              intl.formatMessage({
+                id: "ui.proposalFlow.executionDetailsMissing",
+                defaultMessage: "Proposal execution details are missing.",
+              }),
+            );
             return;
           }
           setExecuteSession({
+            endpointKey: executeEndpointKey,
+            networkId: settings.value.networkId,
             routeProposalId: proposalId,
             proposal: presentedProposal,
             amount,
@@ -967,24 +1226,39 @@ export function ProposalDetailPageContainer({
           transactionDetailsCode={getVoteTransactionDetails(
             preparedVoteFlow?.preparedTransaction ?? null,
           )}
-          submitLabel="Cast vote transaction"
+          submitLabel={intl.formatMessage({
+            id: "ui.proposalFlow.submitVote",
+            defaultMessage: "Cast vote transaction",
+          })}
           summaryItems={buildVoteSummaryItems(
             voteSession.proposal,
             voteSession.vote,
             voteSession.votingWeight,
+            intl,
           )}
           onCompile={async (context) => {
             if (
               !voteSession.minaNodeUrl ||
               !voteSession.treasuryOwnerContractAddress
             ) {
-              throw new Error("Proposal transaction configuration is missing.");
+              throw new Error(
+                intl.formatMessage({
+                  id: "ui.proposalFlow.transactionConfigMissing",
+                  defaultMessage:
+                    "Proposal transaction configuration is missing.",
+                }),
+              );
             }
             await compile(context.signal);
           }}
           onProve={async (context) => {
             if (!voteSession.proposal.proposalAddress) {
-              throw new Error("Proposal vote details are missing.");
+              throw new Error(
+                intl.formatMessage({
+                  id: "ui.proposalFlow.voteDetailsMissing",
+                  defaultMessage: "Proposal vote details are missing.",
+                }),
+              );
             }
             const { preparedTransaction, provedTransactionJson } =
               await buildAndProveVoteProposal(
@@ -1015,14 +1289,22 @@ export function ProposalDetailPageContainer({
             const activePreparedVote = preparedVoteFlowRef.current;
             if (!activePreparedVote?.provedTransactionJson) {
               throw new Error(
-                "Vote transaction was not prepared before signing.",
+                intl.formatMessage({
+                  id: "ui.proposalFlow.voteNotPrepared",
+                  defaultMessage:
+                    "Vote transaction was not prepared before signing.",
+                }),
               );
             }
             if (
               activePreparedVote.routeProposalId !== voteSession.routeProposalId
             ) {
               throw new Error(
-                "The active proposal changed while preparing this vote. Please retry.",
+                intl.formatMessage({
+                  id: "ui.proposalFlow.voteProposalChanged",
+                  defaultMessage:
+                    "The active proposal changed while preparing this vote. Please retry.",
+                }),
               );
             }
 
@@ -1060,7 +1342,12 @@ export function ProposalDetailPageContainer({
           onWaitForInclusion={async (context) => {
             const { hash } = context;
             if (!hash) {
-              throw new Error("Transaction hash is missing.");
+              throw new Error(
+                intl.formatMessage({
+                  id: "ui.proposalFlow.hashMissing",
+                  defaultMessage: "Transaction hash is missing.",
+                }),
+              );
             }
             await waitForTransactionInclusion(
               voteSession.minaNodeUrl,
@@ -1085,40 +1372,122 @@ export function ProposalDetailPageContainer({
         <TreasuryTransactionFlowDialog
           key={executeDialogSession}
           open={executeDialogOpen}
-          onOpenChange={setExecuteDialogOpen}
+          onOpenChange={(open) => {
+            setExecuteDialogOpen(open);
+            if (!open) {
+              executeSessionRef.current = null;
+              setExecuteSession(null);
+              setPreparedExecuteFlow(null);
+              preparedExecuteFlowRef.current = null;
+            }
+          }}
           kind="executeProposal"
           autoCloseDelaySeconds={5}
           senderAddress={executeSession.senderAddress}
           transactionDetailsCode={getExecuteTransactionDetails(
             preparedExecuteFlow?.preparedTransaction ?? null,
           )}
-          submitLabel="Execute payout transaction"
+          submitLabel={intl.formatMessage({
+            id: "ui.proposalFlow.submitPayout",
+            defaultMessage: "Execute payout transaction",
+          })}
           summaryItems={buildExecuteSummaryItems(
             executeSession.proposal,
             executeSession.proposal.recipient ?? "-",
             executeSession.amount,
+            budgetConfig,
+            intl,
           )}
           onCompile={async (context) => {
+            if (!isCurrentExecuteSession(executeSession, context.signal)) {
+              throw new Error(budgetConfig.text.payoutSessionChanged);
+            }
             if (
               !executeSession.minaNodeUrl ||
               !executeSession.treasuryOwnerContractAddress
             ) {
-              throw new Error("Proposal transaction configuration is missing.");
+              throw new Error(
+                intl.formatMessage({
+                  id: "ui.proposalFlow.transactionConfigMissing",
+                  defaultMessage:
+                    "Proposal transaction configuration is missing.",
+                }),
+              );
             }
             await compile(context.signal);
           }}
           onProve={async (context) => {
+            if (!isCurrentExecuteSession(executeSession, context.signal)) {
+              throw new Error(budgetConfig.text.payoutSessionChanged);
+            }
             if (
               !executeSession.proposal.proposalAddress ||
               !executeSession.proposal.recipient
             ) {
-              throw new Error("Proposal execution details are missing.");
+              throw new Error(
+                intl.formatMessage({
+                  id: "ui.proposalFlow.executionDetailsMissing",
+                  defaultMessage: "Proposal execution details are missing.",
+                }),
+              );
             }
+            const balanceRefreshToken =
+              useMinaBlockStore.getState().refreshToken;
+            const balanceSource = JSON.stringify([
+              executeSession.minaNodeUrl,
+              executeSession.treasuryOwnerContractAddress,
+            ]);
+            const isCurrentBalanceContext = () =>
+              isCurrentExecuteSession(executeSession, context.signal);
+            let freshBalance: string;
+            try {
+              freshBalance = await fetchMinaAccountBalanceNanomina(
+                executeSession.minaNodeUrl,
+                executeSession.treasuryOwnerContractAddress,
+              );
+            } catch (error) {
+              const latestBalanceToken =
+                useTreasuryStore.getState().balanceRefreshToken;
+              if (
+                isCurrentBalanceContext() &&
+                (latestBalanceToken === undefined ||
+                  latestBalanceToken <= balanceRefreshToken)
+              ) {
+                treasury.setTreasuryState({
+                  error:
+                    error instanceof Error
+                      ? error.message
+                      : budgetConfig.text.payoutRefreshUnavailable,
+                });
+              }
+              throw error;
+            }
+            if (!isCurrentBalanceContext()) {
+              throw new Error(budgetConfig.text.payoutSessionChanged);
+            }
+            const storedBalanceToken =
+              useTreasuryStore.getState().balanceRefreshToken;
+            if (
+              storedBalanceToken === undefined ||
+              storedBalanceToken <= balanceRefreshToken
+            ) {
+              treasury.setTreasuryState({
+                balance: freshBalance,
+                error: null,
+                balanceSource,
+                balanceRefreshToken,
+              });
+            }
+            assertPayoutWithinBalance(
+              executeSession.amount,
+              freshBalance,
+              budgetConfig,
+            );
             const { preparedTransaction, provedTransactionJson } =
               await buildAndProveExecuteProposal(
                 {
                   minaNodeUrl: executeSession.minaNodeUrl,
-                  networkId: settings.value.networkId,
+                  networkId: executeSession.networkId,
                   treasuryOwnerContractAddress:
                     executeSession.treasuryOwnerContractAddress,
                   senderAddress: context.senderAddress,
@@ -1131,7 +1500,11 @@ export function ProposalDetailPageContainer({
                 },
                 context.signal,
               );
+            if (!isCurrentExecuteSession(executeSession, context.signal)) {
+              throw new Error(budgetConfig.text.payoutSessionChanged);
+            }
             const nextPreparedExecuteFlow: PreparedExecuteFlow = {
+              session: executeSession,
               routeProposalId: executeSession.routeProposalId,
               amount: executeSession.amount,
               preparedTransaction,
@@ -1141,18 +1514,26 @@ export function ProposalDetailPageContainer({
             setPreparedExecuteFlow(nextPreparedExecuteFlow);
           }}
           onSignAndSend={async (context) => {
+            if (!isCurrentExecuteSession(executeSession, context.signal)) {
+              throw new Error(budgetConfig.text.payoutSessionChanged);
+            }
             const activePreparedExecution = preparedExecuteFlowRef.current;
             if (!activePreparedExecution?.provedTransactionJson) {
               throw new Error(
-                "Execute transaction was not prepared before signing.",
+                intl.formatMessage({
+                  id: "ui.proposalFlow.executionNotPrepared",
+                  defaultMessage:
+                    "Execute transaction was not prepared before signing.",
+                }),
               );
             }
-            if (
-              activePreparedExecution.routeProposalId !==
-              executeSession.routeProposalId
-            ) {
+            if (activePreparedExecution.session !== executeSession) {
               throw new Error(
-                "The active proposal changed while preparing this execution. Please retry.",
+                intl.formatMessage({
+                  id: "ui.proposalFlow.executionProposalChanged",
+                  defaultMessage:
+                    "The active proposal changed while preparing this execution. Please retry.",
+                }),
               );
             }
             logWalletSubmissionTransaction(
@@ -1162,7 +1543,7 @@ export function ProposalDetailPageContainer({
             const hash = await signAndSubmitZkapp({
               onSigningReview: context.onSigningReview,
               minaNodeUrl: executeSession.minaNodeUrl,
-              networkId: settings.value.networkId ?? "DEVNET",
+              networkId: executeSession.networkId ?? "DEVNET",
               transactionJson: activePreparedExecution.provedTransactionJson,
               expectedSenderAddress: context.senderAddress,
               fee: context.fee,
@@ -1170,19 +1551,29 @@ export function ProposalDetailPageContainer({
               nonce: context.nonce,
               signal: context.signal,
             });
-            if (preparedExecuteFlowRef.current) {
-              preparedExecuteFlowRef.current = {
-                ...preparedExecuteFlowRef.current,
-                transactionHash: hash,
-              };
-              setPreparedExecuteFlow(preparedExecuteFlowRef.current);
+            if (
+              !isCurrentExecuteSession(executeSession, context.signal) ||
+              preparedExecuteFlowRef.current !== activePreparedExecution
+            ) {
+              throw new Error(budgetConfig.text.payoutSessionChanged);
             }
+            sentExecuteSessionRef.current = executeSession;
+            preparedExecuteFlowRef.current = {
+              ...activePreparedExecution,
+              transactionHash: hash,
+            };
+            setPreparedExecuteFlow(preparedExecuteFlowRef.current);
             return { hash };
           }}
           onWaitForInclusion={async (context) => {
             const { hash } = context;
             if (!hash) {
-              throw new Error("Transaction hash is missing.");
+              throw new Error(
+                intl.formatMessage({
+                  id: "ui.proposalFlow.hashMissing",
+                  defaultMessage: "Transaction hash is missing.",
+                }),
+              );
             }
             await waitForTransactionInclusion(
               executeSession.minaNodeUrl,
@@ -1205,4 +1596,26 @@ export function ProposalDetailPageContainer({
       ) : null}
     </section>
   );
+}
+
+function parsePayoutMina(amount: string): bigint | null {
+  const match = amount.trim().match(/^(\d+)(?:\.(\d{1,9}))?$/);
+  return match?.[1]
+    ? BigInt(match[1]) * 1_000_000_000n +
+        BigInt((match[2] ?? "").padEnd(9, "0"))
+    : null;
+}
+
+export function assertPayoutWithinBalance(
+  amount: string,
+  balance: string,
+  budgetConfig: TreasuryBudgetUiConfig = defaultTreasuryBudgetUiConfig,
+): void {
+  const requested = parsePayoutMina(amount);
+  if (requested === null || requested <= 0n || !/^\d+$/.test(balance)) {
+    throw new Error(budgetConfig.text.payoutDataUnavailable);
+  }
+  if (requested > BigInt(balance)) {
+    throw new Error(budgetConfig.text.payoutBalanceChanged);
+  }
 }

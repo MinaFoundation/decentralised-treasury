@@ -108,6 +108,7 @@ function TreasuryHeaderNavItem({
 }
 
 export interface TreasuryHeaderProps {
+  budgetSummary?: ReactNode;
   title?: string;
   subtitle?: ReactNode;
   showLogo?: boolean;
@@ -136,6 +137,7 @@ export interface TreasuryHeaderProps {
 }
 
 export function TreasuryHeader({
+  budgetSummary,
   title,
   subtitle,
   showLogo = true,
@@ -402,6 +404,7 @@ export function TreasuryHeader({
             </Button>
           ) : null}
         </div>
+        {budgetSummary}
         <TreasuryProposalSearchDialog
           open={proposalSearchOpen}
           onOpenChange={setProposalSearchOpen}

@@ -1,5 +1,6 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Check } from "lucide-react";
+import { useTreasuryIntl } from "../../i18n";
 import { Button } from "../../components/ui/button";
 import {
   Dialog,
@@ -15,6 +16,7 @@ import {
   type ProposalAcknowledgementsConfig,
   type ProposalAcknowledgementText,
 } from "./proposal-acknowledgements-config";
+import { defaultProposalAcknowledgementMessages } from "./proposal-acknowledgements-messages";
 
 export type ProposalAcknowledgementsValue = { kyc: boolean; terms: boolean };
 
@@ -22,22 +24,40 @@ export function ProposalAcknowledgements({
   value,
   onChange,
   config = defaultProposalAcknowledgements,
+  kycNote,
 }: {
   value: ProposalAcknowledgementsValue;
   onChange: (value: ProposalAcknowledgementsValue) => void;
   config?: ProposalAcknowledgementsConfig;
+  kycNote?: string;
 }) {
   const id = useId();
+  const intl = useTreasuryIntl();
+  const usesDefaultConfig = config === defaultProposalAcknowledgements;
+  const messageId = (key: string) =>
+    usesDefaultConfig ? `ui.proposalAcknowledgements.${key}` : undefined;
+  const label = (key: string, fallback: string) => {
+    const id = messageId(key);
+    return id
+      ? intl.formatMessage({
+          id,
+          defaultMessage: defaultProposalAcknowledgementMessages[id],
+        })
+      : fallback;
+  };
+  const title = label("title", config.title);
+  const kycTitle = label("kyc.title", config.kyc.title);
+  const readMore = label("readMore", config.readMoreLabel);
 
   return (
     <fieldset className="space-y-4 border-t border-border/70 pt-4">
-      <legend className="sr-only">{config.title}</legend>
+      <legend className="sr-only">{title}</legend>
       <div className="space-y-1">
         <p className="text-sm font-semibold" aria-hidden="true">
-          {config.title}
+          {title}
         </p>
         <p id={`${id}-description`} className="text-sm text-foreground/70">
-          {config.description}
+          {label("description", config.description)}
         </p>
       </div>
       {(["kyc", "terms"] as const).map((key) => {
@@ -52,7 +72,7 @@ export function ProposalAcknowledgements({
                 onChange={(event) =>
                   onChange({ ...value, [key]: event.target.checked })
                 }
-                aria-describedby={`${id}-description`}
+                aria-describedby={`${id}-description${key === "kyc" && kycNote ? ` ${id}-kyc-note` : ""}`}
                 className="peer block h-4 w-4 cursor-pointer appearance-none rounded-[3px] border border-muted-foreground bg-background checked:border-2 checked:border-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground forced-colors:appearance-auto"
               />
               <Check
@@ -64,9 +84,12 @@ export function ProposalAcknowledgements({
             <div className="min-w-0 text-sm leading-6">
               <label htmlFor={`${id}-${key}`} className="cursor-pointer">
                 {key === "kyc" ? (
-                  config.kyc.label
+                  label("kyc.label", config.kyc.label)
                 ) : (
-                  <AcknowledgementText text={config.terms.text} />
+                  <AcknowledgementText
+                    text={config.terms.text}
+                    messageId={messageId("terms")}
+                  />
                 )}
               </label>{" "}
               {key === "kyc" ? (
@@ -74,10 +97,10 @@ export function ProposalAcknowledgements({
                   <DialogTrigger asChild>
                     <button
                       type="button"
-                      aria-label={`${config.readMoreLabel}: ${config.kyc.title}`}
+                      aria-label={`${readMore}: ${kycTitle}`}
                       className="rounded-sm font-medium underline underline-offset-4 hover:text-foreground/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground"
                     >
-                      {config.readMoreLabel}
+                      {readMore}
                     </button>
                   </DialogTrigger>
                   <DialogContent
@@ -86,18 +109,28 @@ export function ProposalAcknowledgements({
                   >
                     <DialogHeader className="shrink-0 border-b px-5 py-5 sm:px-6">
                       <DialogTitle className="leading-6">
-                        {config.kyc.title}
+                        {kycTitle}
                       </DialogTitle>
                     </DialogHeader>
                     <div className="min-h-0 space-y-6 overflow-y-auto break-words px-5 py-5 text-sm leading-6 sm:px-6">
                       {config.kyc.sections.map((section, index) => (
                         <section key={index} className="space-y-3">
                           {section.title ? (
-                            <h3 className="font-semibold">{section.title}</h3>
+                            <h3 className="font-semibold">
+                              {label(
+                                `kyc.sections.${index}.title`,
+                                section.title,
+                              )}
+                            </h3>
                           ) : null}
                           {section.paragraphs.map((text, paragraphIndex) => (
                             <p key={paragraphIndex}>
-                              <AcknowledgementText text={text} />
+                              <AcknowledgementText
+                                text={text}
+                                messageId={messageId(
+                                  `kyc.sections.${index}.paragraphs.${paragraphIndex}`,
+                                )}
+                              />
                             </p>
                           ))}
                         </section>
@@ -110,12 +143,17 @@ export function ProposalAcknowledgements({
                           variant="outline"
                           className="focus-visible:ring-foreground"
                         >
-                          {config.closeLabel}
+                          {label("close", config.closeLabel)}
                         </Button>
                       </DialogClose>
                     </DialogFooter>
                   </DialogContent>
                 </Dialog>
+              ) : null}
+              {key === "kyc" && kycNote ? (
+                <p id={`${id}-kyc-note`} className="mt-1 text-foreground/70">
+                  {kycNote}
+                </p>
               ) : null}
             </div>
           </div>
@@ -125,20 +163,64 @@ export function ProposalAcknowledgements({
   );
 }
 
-function AcknowledgementText({ text }: { text: ProposalAcknowledgementText }) {
+function AcknowledgementText({
+  text,
+  messageId,
+}: {
+  text: ProposalAcknowledgementText;
+  messageId?: string;
+}) {
+  const intl = useTreasuryIntl();
+  if (messageId) {
+    return intl.formatMessage(
+      {
+        id: messageId,
+        defaultMessage: defaultProposalAcknowledgementMessages[messageId],
+      },
+      Object.fromEntries(
+        text.flatMap((part, index) =>
+          typeof part === "string"
+            ? []
+            : [
+                [
+                  `link${index}`,
+                  (chunks: ReactNode[]) => (
+                    <AcknowledgementLink href={part.href}>
+                      {part.label === part.href ? part.label : chunks}
+                    </AcknowledgementLink>
+                  ),
+                ],
+              ],
+        ),
+      ),
+    );
+  }
   return text.map((part, index) =>
     typeof part === "string" ? (
       part
     ) : (
-      <a
-        key={index}
-        href={part.href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="rounded-sm font-medium underline underline-offset-4 hover:text-foreground/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground"
-      >
+      <AcknowledgementLink key={index} href={part.href}>
         {part.label}
-      </a>
+      </AcknowledgementLink>
     ),
+  );
+}
+
+function AcknowledgementLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="rounded-sm font-medium underline underline-offset-4 hover:text-foreground/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground"
+    >
+      {children}
+    </a>
   );
 }
