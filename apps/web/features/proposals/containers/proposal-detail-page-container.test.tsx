@@ -582,6 +582,48 @@ describe("proposal budget generation", () => {
     expect(flowState.sign.mock.calls[0]?.[0].networkId).toBe("DEVNET");
   });
 
+  it.each(["indexed payout", "failed refresh"])(
+    "keeps a sent payout open after a block refresh (%s)",
+    async (refresh) => {
+      flowState.fetchBalance.mockResolvedValue("6000000000");
+      flowState.prove.mockResolvedValue({
+        preparedTransaction: {},
+        provedTransactionJson: "{}",
+      });
+      flowState.sign.mockResolvedValue("sent-hash");
+      await openPayout();
+      await act(async () => {
+        await flowState.onProve!(proveContext());
+      });
+      await act(async () => {
+        await flowState.onSignAndSend!(proveContext());
+      });
+      if (refresh === "failed refresh") {
+        flowState.fetchProposal.mockRejectedValueOnce(
+          new Error("Detail refresh failed."),
+        );
+      } else {
+        flowState.fetchProposal.mockResolvedValue({
+          ...(flowState.detailProps.proposal as object),
+          paidOutAmount: "5000000000",
+          remainingPayoutAmount: "6000000000",
+        });
+      }
+      await act(async () => {
+        useMinaBlockStore.getState().forceRefresh();
+      });
+      expect(flowState.fetchProposal).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("dialog")).toBeTruthy();
+      // A second transaction still needs a current review.
+      await expect(flowState.onProve!(proveContext())).rejects.toThrow(
+        "The payout session changed.",
+      );
+      expect(flowState.sign).toHaveBeenCalledOnce();
+      act(() => flowState.onOpenChange!(false));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
+
   it("closes a stale review after detail refresh fails and allows a later successful refresh", async () => {
     flowState.fetchBalance.mockResolvedValue("6000000000");
     flowState.prove.mockResolvedValue({

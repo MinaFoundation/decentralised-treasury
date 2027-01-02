@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   sign: vi.fn(),
   saveRetry: vi.fn(),
   updateRetry: vi.fn(),
+  submitContents: vi.fn(),
   wallet: { address: "wallet", status: "connected" } as {
     address: string;
     status: "connected" | "disconnected";
@@ -145,6 +146,12 @@ vi.mock("../lib/proposal-content-retry-store", () => ({
   updateProposalContentRetryRecord: state.updateRetry,
   removeProposalContentRetryRecord: vi.fn(),
 }));
+vi.mock("../lib/transaction-inclusion", () => ({
+  waitForTransactionInclusion: vi.fn(),
+}));
+vi.mock("../lib/proposal-content-submission", () => ({
+  submitProposalContents: state.submitContents,
+}));
 
 afterEach(() => {
   cleanup();
@@ -168,6 +175,7 @@ describe("proposal creation lifecycle readiness", () => {
     state.sign.mockReset();
     state.saveRetry.mockReset();
     state.updateRetry.mockReset();
+    state.submitContents.mockReset();
   });
 
   it("translates lifecycle loading, review labels, and stale-session errors", async () => {
@@ -505,5 +513,51 @@ describe("proposal creation lifecycle readiness", () => {
     });
     expect(state.updateRetry).not.toHaveBeenCalled();
     expect(state.dialog?.transactionDetailsCode).toBeUndefined();
+  });
+
+  it("keeps a sent proposal open when the period changes and uploads its contents", async () => {
+    state.treasury = { currentLifecycleId: 0, currentPeriod: "proposal" };
+    const view = render(<ProposalCreatePageContainer />);
+    fireEvent.click(screen.getByRole("button", { name: /Create proposal/ }));
+    const dialog = state.dialog!;
+    const context = {
+      kind: "createProposal" as const,
+      senderAddress: "wallet",
+      fee: "0.1",
+      memo: "",
+      signal: new AbortController().signal,
+    };
+    state.build.mockResolvedValueOnce({
+      preparedTransaction: {
+        proposalPublicKey: "proposal",
+        zkAppUriHash: "hash",
+        transactionJson: "{}",
+      },
+      provedTransactionJson: "{}",
+    });
+    state.sign.mockResolvedValueOnce("sent-hash");
+    await act(async () => dialog.onProve!(context));
+    await act(async () => {
+      await dialog.onSignAndSend!({ ...context, onSigningReview: vi.fn() });
+    });
+
+    state.treasury = { currentLifecycleId: 0, currentPeriod: "voting" };
+    view.rerender(<ProposalCreatePageContainer />);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    await act(async () => {
+      await dialog.onWaitForInclusion!({ ...context, hash: "sent-hash" });
+      await dialog.onPostInclusion!({ ...context, hash: "sent-hash" });
+    });
+    expect(state.submitContents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        proposalPublicKey: "proposal",
+        contents: "# Proposal\n\nWork",
+      }),
+    );
+    // A second transaction still needs a current review.
+    await expect(dialog.onProve!(context)).rejects.toThrow("session changed");
+    act(() => dialog.onComplete!({ hash: "sent-hash" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

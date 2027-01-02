@@ -75,4 +75,4 @@ Failed account requests remain errors. Only a confirmed missing account produces
 
 The frontend scan grows with the number of proposals. It needs no new API or database changes. No new dependency was added.
 
-Creation reviews close when wallet, network, lifecycle, period, legal context, or pause state changes. Payout reviews also close when material proposal data changes or a detail refresh fails. Late results cannot update a replacement review. Ordinary unchanged refreshes preserve reviews.
+Creation reviews close when wallet, network, lifecycle, period, legal context, or pause state changes. Payout reviews also close when material proposal data changes or a detail refresh fails. These changes do not close a review after its transaction is sent. Late results cannot update a replacement review. Ordinary unchanged refreshes preserve reviews.

@@ -590,6 +590,12 @@ export function ProposalDetailPageContainer({
   const preparedExecuteFlowRef = useRef<PreparedExecuteFlow | null>(null);
   const executeSessionRef = useRef(executeSession);
   executeSessionRef.current = executeSession;
+  // Set after the wallet sends the payout. Data changes must not close the
+  // dialog after that, because the payout itself changes the proposal data.
+  const sentExecuteSessionRef = useRef<ExecuteFlowSession | null>(null);
+  const isExecuteSessionSent = () =>
+    sentExecuteSessionRef.current !== null &&
+    sentExecuteSessionRef.current === executeSessionRef.current;
   const proposalRefreshFailedRef = useRef(false);
   const executeEndpointKey = getExecuteEndpointKey();
   const executeProposalKey = getExecuteProposalKey(proposal);
@@ -652,6 +658,7 @@ export function ProposalDetailPageContainer({
   }, [proposalId, wallet.address]);
 
   useEffect(() => {
+    if (isExecuteSessionSent()) return;
     setExecuteDialogOpen(false);
     setExecuteSession(null);
     setPreparedExecuteFlow(null);
@@ -723,11 +730,13 @@ export function ProposalDetailPageContainer({
         }
 
         proposalRefreshFailedRef.current = true;
-        executeSessionRef.current = null;
-        setExecuteDialogOpen(false);
-        setExecuteSession(null);
-        setPreparedExecuteFlow(null);
-        preparedExecuteFlowRef.current = null;
+        if (!isExecuteSessionSent()) {
+          executeSessionRef.current = null;
+          setExecuteDialogOpen(false);
+          setExecuteSession(null);
+          setPreparedExecuteFlow(null);
+          preparedExecuteFlowRef.current = null;
+        }
 
         if (isInitialProposalLoad) {
           setProposal(null);
@@ -1548,6 +1557,7 @@ export function ProposalDetailPageContainer({
             ) {
               throw new Error(budgetConfig.text.payoutSessionChanged);
             }
+            sentExecuteSessionRef.current = executeSession;
             preparedExecuteFlowRef.current = {
               ...activePreparedExecution,
               transactionHash: hash,

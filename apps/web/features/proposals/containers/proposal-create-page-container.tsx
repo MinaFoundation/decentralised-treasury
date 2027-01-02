@@ -357,22 +357,33 @@ export function ProposalCreatePageContainer({
   const currentCreationContextRef = useRef(creationContext);
   currentCreationContextRef.current = creationContext;
   const submissionContextRef = useRef<string | null>(null);
+  // Set after the wallet sends the transaction. Context changes must not close
+  // the dialog after that, because the proposal contents still need an upload.
+  const sentDraftRef = useRef<TreasuryProposalCreationDraft | null>(null);
   const clearSubmission = useCallback(() => {
     setDialogOpen(false);
     setSubmissionDraft(null);
     submissionDraftRef.current = null;
     submissionContextRef.current = null;
+    sentDraftRef.current = null;
     setPreparedFlow(null);
     preparedFlowRef.current = null;
   }, []);
-  useEffect(clearSubmission, [creationContext, clearSubmission]);
+  useEffect(() => {
+    if (!sentDraftRef.current) clearSubmission();
+  }, [creationContext, clearSubmission]);
 
+  const isActiveSubmission = (
+    draft: TreasuryProposalCreationDraft,
+    signal?: AbortSignal,
+  ): boolean => !signal?.aborted && submissionDraftRef.current === draft;
+
+  // Use this stricter check for each step before the transaction is sent.
   const isCurrentSubmission = (
     draft: TreasuryProposalCreationDraft,
     signal?: AbortSignal,
   ): boolean =>
-    !signal?.aborted &&
-    submissionDraftRef.current === draft &&
+    isActiveSubmission(draft, signal) &&
     submissionContextRef.current === currentCreationContextRef.current;
 
   useEffect(() => {
@@ -647,6 +658,7 @@ export function ProposalCreatePageContainer({
             if (!isCurrentSubmission(submissionDraft, context.signal)) {
               throw new Error(creationSessionChanged);
             }
+            sentDraftRef.current = submissionDraft;
 
             if (preparedFlowRef.current) {
               updateProposalContentRetryRecord(
@@ -668,7 +680,7 @@ export function ProposalCreatePageContainer({
             };
           }}
           onWaitForInclusion={async (context) => {
-            if (!isCurrentSubmission(submissionDraft, context.signal)) {
+            if (!isActiveSubmission(submissionDraft, context.signal)) {
               throw new Error(creationSessionChanged);
             }
             const { hash } = context;
@@ -688,7 +700,7 @@ export function ProposalCreatePageContainer({
             return { hash };
           }}
           onPostInclusion={async (context) => {
-            if (!isCurrentSubmission(submissionDraft, context.signal)) {
+            if (!isActiveSubmission(submissionDraft, context.signal)) {
               throw new Error(creationSessionChanged);
             }
             if (!preparedFlowRef.current?.preparedTransaction) {
@@ -737,7 +749,7 @@ export function ProposalCreatePageContainer({
             }
           }}
           onComplete={() => {
-            if (!isCurrentSubmission(submissionDraft)) return;
+            if (!isActiveSubmission(submissionDraft)) return;
             const proposalPublicKey =
               preparedFlowRef.current?.preparedTransaction.proposalPublicKey;
             if (draftId) {
@@ -754,7 +766,7 @@ export function ProposalCreatePageContainer({
             }
           }}
           onError={(error) => {
-            if (isCurrentSubmission(submissionDraft))
+            if (isActiveSubmission(submissionDraft))
               setAppError(error.message);
           }}
         />
